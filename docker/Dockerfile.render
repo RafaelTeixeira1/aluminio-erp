@@ -30,12 +30,24 @@ RUN apt-get update && apt-get install -y \
     intl \
     bcmath \
     exif \
+    opcache \
   && a2enmod rewrite headers expires \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+
+# Reaproveita a conexao e evita uma ida extra ao banco por consulta.
+ENV DB_PERSISTENT=true DB_EMULATE_PREPARES=true
+
+# O codigo nao muda dentro do container, entao o OPcache nao precisa reconferir os arquivos.
+RUN { \
+    echo 'opcache.enable=1'; \
+    echo 'opcache.memory_consumption=128'; \
+    echo 'opcache.max_accelerated_files=20000'; \
+    echo 'opcache.validate_timestamps=0'; \
+  } > /usr/local/etc/php/conf.d/opcache-producao.ini
 
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
   && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf

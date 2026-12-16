@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ConfirmSaleRequest;
 use App\Http\Requests\ReplaceSaleItemsRequest;
 use App\Http\Requests\StoreSaleRequest;
 use App\Models\CatalogItem;
@@ -52,7 +53,7 @@ class SaleController extends Controller
                 return;
             }
 
-            fputcsv($output, ['Numero', 'Cliente', 'Status', 'Itens', 'Subtotal', 'Desconto', 'Total', 'Criado em'], ';');
+            fputcsv($output, ['Numero', 'Cliente', 'Status', 'Itens', 'Subtotal', 'Desconto', 'Total', 'Criado em', 'Pagamento'], ';');
 
             $this->saleQuery($filters)
                 ->chunk(500, function ($sales) use ($output): void {
@@ -66,6 +67,7 @@ class SaleController extends Controller
                             number_format((float) $sale->discount, 2, '.', ''),
                             number_format((float) $sale->total, 2, '.', ''),
                             $sale->created_at?->format('d/m/Y H:i:s') ?? '',
+                            $sale->payment_label ?? '',
                         ], ';');
                     }
                 });
@@ -144,25 +146,10 @@ class SaleController extends Controller
         return redirect()->route('sales.index')->with('success', 'Itens da venda atualizados com sucesso!');
     }
 
-    public function confirm(Request $request, Sale $sale): RedirectResponse
+    public function confirm(ConfirmSaleRequest $request, Sale $sale): RedirectResponse
     {
-        $data = $request->validate([
-            'installments' => ['nullable', 'integer', 'min:1', 'max:24'],
-            'first_due_date' => ['nullable', 'date'],
-            'interval_days' => ['nullable', 'integer', 'min:1', 'max:90'],
-        ]);
-
-        $installments = (int) ($data['installments'] ?? 1);
-        if ($installments > 1 && empty($data['first_due_date'])) {
-            return back()->withErrors(['sale' => 'Informe a data de primeiro vencimento para parcelamento.'])->withInput();
-        }
-
         try {
-            $this->saleFacade->confirmarVenda($sale, $request->user()?->id, [
-                'installments' => $installments,
-                'first_due_date' => $data['first_due_date'] ?? null,
-                'interval_days' => (int) ($data['interval_days'] ?? 30),
-            ]);
+            $this->saleFacade->confirmarVenda($sale, $request->user()?->id, $request->financialOptions());
         } catch (DomainException $e) {
             return back()->withErrors(['sale' => $e->getMessage()]);
         }
@@ -303,7 +290,7 @@ class SaleController extends Controller
         $sortDir = $filters['sort_dir'] ?? 'desc';
 
         return Sale::query()
-            ->with(['client', 'items'])
+            ->with(['client', 'items', 'quote:id,payment_method'])
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($nested) use ($search) {
                     $nested

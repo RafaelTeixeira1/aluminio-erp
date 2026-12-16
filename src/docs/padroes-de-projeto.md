@@ -40,7 +40,7 @@ O status do orçamento continua gravado em `quotes.status`, mas as regras de cad
 `app/Services/SaleFacade.php` é o ponto único usado pelos controladores para:
 
 - `converterOrcamentoEmVenda()`: valida o orçamento (State), cria a venda pendente, marca o orçamento como convertido e registra a auditoria;
-- `confirmarVenda()`: baixa o estoque, gera as contas a receber (com parcelamento) e registra a auditoria;
+- `confirmarVenda()`: baixa o estoque, grava a forma de pagamento, gera as contas a receber (com parcelamento), dá baixa no que foi recebido no ato e registra a auditoria;
 - `cancelarVenda()`: se a venda estava confirmada, estorna o estoque e cancela as contas a receber; com recebimento registrado, só continua se a devolução ao cliente for confirmada, e a saída é lançada no caixa. O orçamento de origem volta para aprovado.
 
 Cada operação roda em uma única transação e trava os registros que vai alterar, para que duas requisições simultâneas não confirmem, convertam ou cancelem duas vezes. Os serviços do subsistema (`QuoteService`, `SaleService`, `StockService`, `ReceivableService`, `AuditLogService`) continuam podendo ser usados diretamente quando necessário.

@@ -231,6 +231,10 @@
                 </div>
             </div>
 
+            @if($sale->payment_label)
+                <p><strong>Forma de pagamento:</strong> {{ $sale->payment_label }}</p>
+            @endif
+
             <h3 class="section-title">Itens da Venda</h3>
             <table class="items-table">
                 <thead>

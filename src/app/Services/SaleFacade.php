@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PaymentMethod;
 use App\Models\Quote;
 use App\Models\Sale;
 use Carbon\Carbon;
@@ -64,6 +65,7 @@ class SaleFacade
 
     /**
      * Confirma a venda: baixa o estoque, gera as contas a receber e registra a auditoria.
+     * Dinheiro, Pix e debito recebidos no ato entram direto no caixa.
      *
      * @param array<string, mixed> $financialOptions
      */
@@ -92,25 +94,39 @@ class SaleFacade
                 );
             }
 
+            $method = PaymentMethod::tryFrom((string) ($financialOptions['payment_method'] ?? ''));
+            $installments = $method?->isImmediate() ? 1 : max(1, (int) ($financialOptions['installments'] ?? 1));
+
             $sale->update([
                 'status' => 'confirmada',
                 'confirmed_at' => now(),
+                'payment_method' => $method,
+                'payment_installments' => $method !== null ? $installments : null,
             ]);
 
-            $receivable = $this->receivableService->createFromSale($sale, $userId);
+            $firstDueDate = !empty($financialOptions['first_due_date'])
+                ? Carbon::parse((string) $financialOptions['first_due_date'])
+                : now();
 
-            $installments = max(1, (int) ($financialOptions['installments'] ?? 1));
+            $receivable = $this->receivableService->createFromSale($sale, $userId, $firstDueDate);
+
+            // Pago no ato: o titulo ja nasce quitado e o valor entra no caixa.
+            $receivedNow = $method?->isImmediate() && !empty($financialOptions['received_now']) && (float) $sale->total > 0;
+            if ($receivedNow) {
+                $this->receivableService->settle(
+                    receivable: $receivable,
+                    amount: (float) $receivable->balance,
+                    userId: $userId,
+                    notes: 'Venda '.$sale->display_number.' recebida no ato - '.$method->label(),
+                );
+            }
+
             if ($installments > 1) {
-                $firstDueDate = !empty($financialOptions['first_due_date'])
-                    ? Carbon::parse((string) $financialOptions['first_due_date'])
-                    : now();
-                $intervalDays = max(1, (int) ($financialOptions['interval_days'] ?? 30));
-
                 $this->receivableService->splitIntoInstallments(
                     receivable: $receivable,
                     installments: $installments,
                     firstDueDate: $firstDueDate,
-                    intervalDays: $intervalDays,
+                    intervalDays: max(1, (int) ($financialOptions['interval_days'] ?? 30)),
                     userId: $userId,
                 );
             }
@@ -123,6 +139,9 @@ class SaleFacade
                 payload: [
                     'total' => (float) $sale->total,
                     'items_count' => $sale->items->count(),
+                    'payment_method' => $method?->value,
+                    'installments' => $installments,
+                    'received_now' => (bool) $receivedNow,
                 ],
             );
 

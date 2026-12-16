@@ -19,7 +19,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
@@ -131,9 +130,7 @@ class QuoteController extends Controller
         }
 
         $quote->load('items');
-        $inlineSketch = Schema::hasTable('design_sketches')
-            ? DesignSketch::query()->where('quote_id', $quote->id)->orderByDesc('updated_at')->first()
-            : null;
+        $inlineSketch = DesignSketch::query()->where('quote_id', $quote->id)->orderByDesc('updated_at')->first();
 
         return view('quotes.form', [
             'quote' => $quote,
@@ -406,10 +403,6 @@ class QuoteController extends Controller
 
     private function syncInlineSketch(Request $request, Quote $quote): void
     {
-        if (!Schema::hasTable('design_sketches')) {
-            return;
-        }
-
         $enabled = $request->boolean('sketch_enabled');
         $existingSketchId = $request->integer('sketch_id');
 

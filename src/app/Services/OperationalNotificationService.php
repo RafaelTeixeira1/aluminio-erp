@@ -4,89 +4,91 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\UserNotification;
+use Illuminate\Contracts\Session\Session;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class OperationalNotificationService
 {
-    public function syncForUser(User $user): void
+    /**
+     * Usado no cabecalho de todas as paginas: recalcular os alertas a cada clique custa
+     * varias consultas, entao isso acontece no maximo uma vez por minuto em cada sessao.
+     */
+    public function syncIfStale(User $user, Session $session, int $seconds = 60): void
     {
-        if (!Schema::hasTable('user_notifications')) {
+        $key = 'notifications_synced_at';
+
+        if (now()->timestamp - (int) $session->get($key, 0) < $seconds) {
             return;
         }
 
+        $this->syncForUser($user);
+        $session->put($key, now()->timestamp);
+    }
+
+    public function syncForUser(User $user): void
+    {
         $alerts = [];
 
-        if (Schema::hasTable('quotes')) {
-            $openQuotes = (int) DB::table('quotes')->where('status', 'aberto')->count();
-            if ($openQuotes > 0) {
-                $alerts['quotes.open'] = [
-                    'title' => 'Orcamentos abertos',
-                    'message' => $openQuotes.' orcamento(s) aguardando andamento.',
-                    'url' => '/orcamentos',
-                    'meta' => ['count' => $openQuotes, 'severity' => 'info', 'priority' => 30],
-                ];
-            }
+        $openQuotes = (int) DB::table('quotes')->where('status', 'aberto')->count();
+        if ($openQuotes > 0) {
+            $alerts['quotes.open'] = [
+                'title' => 'Orcamentos abertos',
+                'message' => $openQuotes.' orcamento(s) aguardando andamento.',
+                'url' => '/orcamentos',
+                'meta' => ['count' => $openQuotes, 'severity' => 'info', 'priority' => 30],
+            ];
         }
 
-        if (Schema::hasTable('catalog_items')) {
-            $lowStock = (int) DB::table('catalog_items')->whereColumn('stock', '<=', 'stock_minimum')->count();
-            if ($lowStock > 0) {
-                $alerts['stock.low'] = [
-                    'title' => 'Estoque baixo',
-                    'message' => $lowStock.' item(ns) com estoque abaixo do minimo.',
-                    'url' => '/estoque',
-                    'meta' => ['count' => $lowStock, 'severity' => 'warning', 'priority' => 20],
-                ];
-            }
+        $lowStock = (int) DB::table('catalog_items')->whereColumn('stock', '<=', 'stock_minimum')->count();
+        if ($lowStock > 0) {
+            $alerts['stock.low'] = [
+                'title' => 'Estoque baixo',
+                'message' => $lowStock.' item(ns) com estoque abaixo do minimo.',
+                'url' => '/estoque',
+                'meta' => ['count' => $lowStock, 'severity' => 'warning', 'priority' => 20],
+            ];
         }
 
-        if (Schema::hasTable('purchase_orders')) {
-            $pendingPurchases = (int) DB::table('purchase_orders')->whereIn('status', ['aberto', 'parcial'])->count();
-            if ($pendingPurchases > 0) {
-                $alerts['purchase.pending'] = [
-                    'title' => 'Compras pendentes',
-                    'message' => $pendingPurchases.' pedido(s) de compra com recebimento pendente.',
-                    'url' => '/compras',
-                    'meta' => ['count' => $pendingPurchases, 'severity' => 'warning', 'priority' => 20],
-                ];
-            }
+        $pendingPurchases = (int) DB::table('purchase_orders')->whereIn('status', ['aberto', 'parcial'])->count();
+        if ($pendingPurchases > 0) {
+            $alerts['purchase.pending'] = [
+                'title' => 'Compras pendentes',
+                'message' => $pendingPurchases.' pedido(s) de compra com recebimento pendente.',
+                'url' => '/compras',
+                'meta' => ['count' => $pendingPurchases, 'severity' => 'warning', 'priority' => 20],
+            ];
         }
 
         if ((string) ($user->profile ?? '') === 'admin') {
-            if (Schema::hasTable('receivables')) {
-                $overdueReceivables = (int) DB::table('receivables')
-                    ->whereIn('status', ['aberto', 'parcial'])
-                    ->whereNotNull('due_date')
-                    ->whereDate('due_date', '<', now()->toDateString())
-                    ->count();
+            $overdueReceivables = (int) DB::table('receivables')
+                ->whereIn('status', ['aberto', 'parcial'])
+                ->whereNotNull('due_date')
+                ->whereDate('due_date', '<', now()->toDateString())
+                ->count();
 
-                if ($overdueReceivables > 0) {
-                    $alerts['receivables.overdue'] = [
-                        'title' => 'Recebimentos vencidos',
-                        'message' => $overdueReceivables.' conta(s) a receber vencida(s).',
-                        'url' => '/financeiro/receber?status=vencido',
-                        'meta' => ['count' => $overdueReceivables, 'severity' => 'critical', 'priority' => 10],
-                    ];
-                }
+            if ($overdueReceivables > 0) {
+                $alerts['receivables.overdue'] = [
+                    'title' => 'Recebimentos vencidos',
+                    'message' => $overdueReceivables.' conta(s) a receber vencida(s).',
+                    'url' => '/financeiro/receber?status=vencido',
+                    'meta' => ['count' => $overdueReceivables, 'severity' => 'critical', 'priority' => 10],
+                ];
             }
 
-            if (Schema::hasTable('payables')) {
-                $overduePayables = (int) DB::table('payables')
-                    ->whereIn('status', ['aberto', 'parcial'])
-                    ->whereNotNull('due_date')
-                    ->whereDate('due_date', '<', now()->toDateString())
-                    ->count();
+            $overduePayables = (int) DB::table('payables')
+                ->whereIn('status', ['aberto', 'parcial'])
+                ->whereNotNull('due_date')
+                ->whereDate('due_date', '<', now()->toDateString())
+                ->count();
 
-                if ($overduePayables > 0) {
-                    $alerts['payables.overdue'] = [
-                        'title' => 'Pagamentos vencidos',
-                        'message' => $overduePayables.' conta(s) a pagar vencida(s).',
-                        'url' => '/financeiro/pagar?status=vencido',
-                        'meta' => ['count' => $overduePayables, 'severity' => 'critical', 'priority' => 10],
-                    ];
-                }
+            if ($overduePayables > 0) {
+                $alerts['payables.overdue'] = [
+                    'title' => 'Pagamentos vencidos',
+                    'message' => $overduePayables.' conta(s) a pagar vencida(s).',
+                    'url' => '/financeiro/pagar?status=vencido',
+                    'meta' => ['count' => $overduePayables, 'severity' => 'critical', 'priority' => 10],
+                ];
             }
         }
 

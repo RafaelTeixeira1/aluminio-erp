@@ -11,8 +11,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -25,20 +23,6 @@ class ReceivableController extends Controller
     public function index(Request $request): View
     {
         $filters = $this->extractFilters($request);
-
-        if (!Schema::hasTable('receivables')) {
-            return view('receivables.index', [
-                'receivables' => new LengthAwarePaginator([], 0, 20),
-                'summary' => [
-                    'open_count' => 0,
-                    'overdue_count' => 0,
-                    'open_balance' => 0,
-                    'settled_today' => 0,
-                ],
-                'filters' => $filters,
-                'setupRequired' => true,
-            ]);
-        }
 
         $receivables = $this->receivableQuery($filters)
             ->paginate(20)
@@ -65,10 +49,6 @@ class ReceivableController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse|RedirectResponse
     {
-        if (!Schema::hasTable('receivables')) {
-            return back()->withErrors(['receivable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $filename = 'contas-a-receber-'.now()->format('Ymd-His').'.csv';
 
@@ -114,10 +94,6 @@ class ReceivableController extends Controller
 
     public function exportPdf(Request $request): Response|RedirectResponse
     {
-        if (!Schema::hasTable('receivables')) {
-            return back()->withErrors(['receivable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $receivables = $this->receivableQuery($filters)->get();
 
@@ -131,10 +107,6 @@ class ReceivableController extends Controller
 
     public function update(Request $request, Receivable $receivable): RedirectResponse
     {
-        if (!Schema::hasTable('receivables')) {
-            return back()->withErrors(['receivable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'due_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -150,10 +122,6 @@ class ReceivableController extends Controller
 
     public function split(Request $request, Receivable $receivable): RedirectResponse
     {
-        if (!Schema::hasTable('receivables')) {
-            return back()->withErrors(['receivable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'installments' => ['required', 'integer', 'min:2', 'max:24'],
             'first_due_date' => ['required', 'date'],
@@ -177,10 +145,6 @@ class ReceivableController extends Controller
 
     public function settle(Request $request, Receivable $receivable): RedirectResponse
     {
-        if (!Schema::hasTable('receivables')) {
-            return back()->withErrors(['receivable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0'],
             'paid_at' => ['nullable', 'date'],

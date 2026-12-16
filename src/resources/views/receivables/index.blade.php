@@ -125,7 +125,7 @@
                     <tr class="hover:bg-gray-50">
                         <td class="px-4 py-3 text-sm text-gray-800">
                             #{{ $receivable->id }}
-                            <div class="text-xs text-gray-500">Venda {{ $receivable->sale?->display_number ?? '-' }}</div>
+                            <div class="text-xs text-gray-500">Venda {{ $receivable->sale?->display_number ?? '-' }}{{ $receivable->sale?->payment_label ? ' · '.$receivable->sale->payment_label : '' }}</div>
                         </td>
                         <td class="px-4 py-3 text-sm text-gray-900">{{ $receivable->client?->name ?? 'Sem cliente' }}</td>
                         <td class="px-4 py-3 text-sm text-gray-700">{{ $receivable->installment_number }}/{{ $receivable->installment_count }}</td>

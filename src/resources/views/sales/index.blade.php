@@ -66,7 +66,7 @@
                 <option value="asc" {{ ($filters['sort_dir'] ?? '') === 'asc' ? 'selected' : '' }}>Crescente</option>
             </select>
         </div>
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
             <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">Filtrar</button>
             <a href="{{ route('sales.index') }}" class="bg-gray-200 text-gray-900 px-4 py-2 rounded-lg hover:bg-gray-300 transition">Limpar</a>
         </div>
@@ -92,6 +92,9 @@
                     <td class="px-6 py-4 text-sm font-medium text-gray-900">{{ $sale->client->name ?? '-' }}</td>
                     <td class="px-6 py-4 text-sm">
                         <span class="px-2 py-1 rounded-full text-xs font-semibold {{ ['confirmada' => 'bg-green-100 text-green-800', 'cancelada' => 'bg-red-100 text-red-800'][$sale->status] ?? 'bg-yellow-100 text-yellow-800' }}">{{ ucfirst($sale->status) }}</span>
+                        @if($sale->payment_label)
+                            <div class="mt-1 text-xs text-gray-500">{{ $sale->payment_label }}</div>
+                        @endif
                     </td>
                     <td class="px-6 py-4 text-sm text-right text-gray-700">{{ $sale->items->count() }}</td>
                     <td class="px-6 py-4 text-sm font-semibold text-right text-gray-900">R$ {{ number_format((float) $sale->total, 2, ',', '.') }}</td>
@@ -107,6 +110,7 @@
                                 data-sale-number="{{ $sale->display_number }}"
                                 data-sale-total="{{ number_format((float) $sale->total, 2, ',', '.') }}"
                                 data-sale-client="{{ $sale->client->name ?? 'Sem cliente' }}"
+                                data-suggested-payment="{{ \App\Enums\PaymentMethod::fromQuote($sale->quote?->payment_method)?->value }}"
                             >
                                 Confirmar
                             </button>
@@ -163,22 +167,39 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 mb-1">Parcelas</label>
+            <fieldset>
+                <legend class="block text-sm font-semibold text-gray-700 mb-2">Forma de pagamento</legend>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    @foreach(\App\Enums\PaymentMethod::cases() as $method)
+                        <label class="flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 cursor-pointer hover:bg-gray-50 has-checked:border-green-600 has-checked:bg-green-50">
+                            <input type="radio" name="payment_method" value="{{ $method->value }}" data-immediate="{{ $method->isImmediate() ? '1' : '0' }}" required>
+                            {{ $method->label() }}
+                        </label>
+                    @endforeach
+                </div>
+            </fieldset>
+
+            <label id="receivedNowField" class="flex items-start gap-2 text-sm text-gray-700">
+                <input id="receivedNow" type="checkbox" name="received_now" value="1" class="mt-1" checked>
+                <span>O valor já foi recebido (entra no caixa agora)</span>
+            </label>
+
+            <div id="dueFields" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div data-installment-field>
+                    <label for="confirmInstallments" class="block text-xs font-semibold text-gray-600 mb-1">Parcelas</label>
                     <input id="confirmInstallments" type="number" name="installments" min="1" max="24" value="1" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-gray-600 mb-1">Primeiro vencimento</label>
-                    <input id="confirmFirstDueDate" type="date" name="first_due_date" value="{{ now()->toDateString() }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg" disabled>
+                    <label for="confirmFirstDueDate" id="firstDueLabel" class="block text-xs font-semibold text-gray-600 mb-1">Vencimento</label>
+                    <input id="confirmFirstDueDate" type="date" name="first_due_date" class="w-full px-3 py-2 border border-gray-300 rounded-lg" required>
                 </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-600 mb-1">Intervalo (dias)</label>
-                    <input id="confirmIntervalDays" type="number" name="interval_days" min="1" max="90" value="30" class="w-full px-3 py-2 border border-gray-300 rounded-lg" disabled>
+                <div id="intervalField">
+                    <label for="confirmIntervalDays" class="block text-xs font-semibold text-gray-600 mb-1">Intervalo (dias)</label>
+                    <input id="confirmIntervalDays" type="number" name="interval_days" min="1" max="90" value="30" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                 </div>
             </div>
 
-            <p id="confirmHint" class="text-xs text-gray-500">Com 1 parcela, será gerado um único título no financeiro.</p>
+            <p id="confirmHint" class="text-sm text-gray-600" aria-live="polite"></p>
 
             <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
                 <button type="button" id="cancelConfirmSale" class="px-4 py-2 rounded-lg bg-gray-200 text-gray-800 hover:bg-gray-300">Cancelar</button>
@@ -242,19 +263,58 @@ const confirmSaleNumber = document.getElementById('confirmSaleNumber');
 const confirmSaleClient = document.getElementById('confirmSaleClient');
 const confirmSaleTotal = document.getElementById('confirmSaleTotal');
 
+const receivedNow = document.getElementById('receivedNow');
+const receivedNowField = document.getElementById('receivedNowField');
+const dueFields = document.getElementById('dueFields');
+const intervalField = document.getElementById('intervalField');
+const installmentField = document.querySelector('[data-installment-field]');
+const TODAY = @json(today()->toDateString());
+const IN_30_DAYS = @json(today()->addDays(30)->toDateString());
+
+// Campo escondido tambem fica desabilitado, para nao ser enviado.
+function toggleField(element, visible) {
+    element.style.display = visible ? '' : 'none';
+    element.querySelectorAll('input').forEach((input) => { input.disabled = !visible; });
+}
+
+function selectedMethod() {
+    return confirmSaleForm.querySelector('[name="payment_method"]:checked');
+}
+
 function syncFinancialFields() {
-    const installments = Number(confirmInstallments.value || 1);
-    const isSingle = installments <= 1;
+    const method = selectedMethod();
+    const immediate = method?.dataset.immediate === '1';
+    const paid = immediate && receivedNow.checked;
+    const installments = Math.max(1, Number(confirmInstallments.value || 1));
 
-    confirmFirstDueDate.disabled = isSingle;
-    confirmIntervalDays.disabled = isSingle;
+    toggleField(receivedNowField, Boolean(method) && immediate);
+    toggleField(dueFields, Boolean(method) && !paid);
+    if (method && !paid) {
+        toggleField(installmentField, !immediate);
+        toggleField(intervalField, !immediate && installments > 1);
+    }
+    document.getElementById('firstDueLabel').textContent = !immediate && installments > 1 ? 'Primeiro vencimento' : 'Vencimento';
 
-    if (isSingle) {
-        confirmHint.textContent = 'Com 1 parcela, sera gerado um unico titulo no financeiro.';
+    if (!method) {
+        confirmHint.textContent = '';
+    } else if (paid) {
+        confirmHint.textContent = 'À vista: o valor entra no caixa e o título já fica quitado.';
+    } else if (immediate) {
+        confirmHint.textContent = 'Fica em contas a receber até você dar baixa.';
     } else {
-        confirmHint.textContent = `Parcelamento em ${installments}x com vencimentos em sequencia.`;
+        confirmHint.textContent = installments > 1
+            ? `Serão criados ${installments} títulos em contas a receber.`
+            : 'Será criado um título em contas a receber.';
     }
 }
+
+confirmSaleForm.querySelectorAll('[name="payment_method"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+        confirmFirstDueDate.value = radio.dataset.immediate === '1' ? TODAY : IN_30_DAYS;
+        syncFinancialFields();
+    });
+});
+receivedNow.addEventListener('change', syncFinancialFields);
 
 function openConfirmModal(button) {
     const saleId = button.getAttribute('data-sale-id');
@@ -266,7 +326,12 @@ function openConfirmModal(button) {
     confirmSaleClient.textContent = client;
     confirmSaleTotal.textContent = `R$ ${total}`;
 
-    confirmInstallments.value = '1';
+    confirmSaleForm.reset();
+    const suggested = confirmSaleForm.querySelector(`[name="payment_method"][value="${button.dataset.suggestedPayment}"]`);
+    if (suggested) {
+        suggested.checked = true;
+        suggested.dispatchEvent(new Event('change'));
+    }
     syncFinancialFields();
 
     confirmSaleModal.style.display = 'grid';

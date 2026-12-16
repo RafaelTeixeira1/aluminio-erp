@@ -509,7 +509,7 @@ class DashboardController extends Controller
         $openReceivables = 0;
         $totalReceivablesOpen = 0;
 
-        if ($canViewFinancial && DB::getSchemaBuilder()->hasTable('payables')) {
+        if ($canViewFinancial) {
             $overduePayables = DB::table('payables')
                 ->whereIn('status', ['aberto', 'parcial'])
                 ->whereDate('due_date', '<', $today)
@@ -529,7 +529,7 @@ class DashboardController extends Controller
                 ->sum(DB::raw('balance'));
         }
 
-        if ($canViewFinancial && DB::getSchemaBuilder()->hasTable('receivables')) {
+        if ($canViewFinancial) {
             $overdueReceivables = DB::table('receivables')
                 ->whereIn('status', ['aberto', 'parcial'])
                 ->whereDate('due_date', '<', $today)

@@ -98,6 +98,7 @@ Em produção, o primeiro administrador é criado na inicialização, com `ADMIN
 - Orçamento `aberto` ou `aprovado` mantém os preços combinados; para usar o catálogo atual, marque a opção na edição.
 - Só orçamento `aberto` ou `aprovado`, dentro da validade, vira venda. Depois de convertido, fica travado.
 - Orçamento expirado ou cancelado é final. Para retomar a negociação, duplique: a cópia nasce com nova validade e preços atuais.
+- Ao confirmar a venda, escolhe-se a forma de pagamento. Dinheiro, Pix e débito recebidos no ato entram direto no caixa; crédito, boleto e a prazo viram contas a receber.
 - Só o admin cancela vendas. O cancelamento devolve estoque, cancela títulos e lança a devolução no caixa.
 - Vidro é cobrado por m², perfil por barra de 6 m. Os padrões de projeto usados estão em `src/docs/padroes-de-projeto.md`.
 - Faturamento conta apenas vendas confirmadas. O custo do DRE é a média das compras recebidas.

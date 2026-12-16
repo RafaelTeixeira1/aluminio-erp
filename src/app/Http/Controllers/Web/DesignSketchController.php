@@ -7,8 +7,6 @@ use App\Models\DesignSketch;
 use App\Models\Quote;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class DesignSketchController extends Controller
@@ -17,15 +15,6 @@ class DesignSketchController extends Controller
     {
         $search = trim((string) $request->query('search', ''));
         $quoteId = $request->integer('quote_id');
-
-        if (!Schema::hasTable('design_sketches')) {
-            return view('design-sketches.index', [
-                'sketches' => new LengthAwarePaginator([], 0, 12),
-                'search' => $search,
-                'quoteId' => $quoteId > 0 ? $quoteId : null,
-                'setupRequired' => true,
-            ]);
-        }
 
         $sketches = DesignSketch::query()
             ->with(['quote.client'])
@@ -63,10 +52,6 @@ class DesignSketchController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        if (!Schema::hasTable('design_sketches')) {
-            return back()->withErrors(['sketch' => 'Modulo de desenho ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $this->validated($request);
 
         $sketch = DesignSketch::query()->create([
