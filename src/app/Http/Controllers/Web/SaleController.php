@@ -8,6 +8,7 @@ use App\Http\Requests\StoreSaleRequest;
 use App\Models\CatalogItem;
 use App\Models\Client;
 use App\Models\Sale;
+use App\Services\SaleFacade;
 use App\Services\SaleService;
 use DomainException;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -20,8 +21,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SaleController extends Controller
 {
-    public function __construct(private readonly SaleService $saleService)
-    {
+    public function __construct(
+        private readonly SaleService $saleService,
+        private readonly SaleFacade $saleFacade,
+    ) {
     }
 
     public function index(Request $request): View
@@ -55,7 +58,7 @@ class SaleController extends Controller
                 ->chunk(500, function ($sales) use ($output): void {
                     foreach ($sales as $sale) {
                         fputcsv($output, [
-                            (string) $sale->id,
+                            $sale->display_number,
                             $sale->client?->name ?? '-',
                             (string) $sale->status,
                             (string) $sale->items->count(),
@@ -102,23 +105,25 @@ class SaleController extends Controller
     {
         $data = $request->validated();
 
-        $sale = Sale::query()->create([
-            'client_id' => $data['client_id'] ?? null,
-            'discount' => $data['discount'] ?? 0,
-            'status' => 'pendente',
-            'created_by_user_id' => $request->user()?->id,
-        ]);
-
-        $items = $this->normalizedItems($request->input('items', []));
-        if ($items !== []) {
-            $this->saleService->replaceItems($sale, $items);
+        try {
+            $this->saleService->create(
+                $data,
+                $this->normalizedItems($data['items'] ?? []),
+                $request->user()?->id,
+            );
+        } catch (DomainException $e) {
+            return back()->withErrors(['sale' => $e->getMessage()])->withInput();
         }
 
         return redirect()->route('sales.index')->with('success', 'Venda criada com sucesso!');
     }
 
-    public function edit(Sale $sale): View
+    public function edit(Sale $sale): View|RedirectResponse
     {
+        if ($sale->status !== Sale::STATUS_PENDING) {
+            return redirect()->route('sales.index')->withErrors(['sale' => 'Somente vendas pendentes podem ser alteradas.']);
+        }
+
         $sale->load('items');
 
         return view('sales.form', [
@@ -153,7 +158,7 @@ class SaleController extends Controller
         }
 
         try {
-            $this->saleService->confirmSale($sale, $request->user()?->id, [
+            $this->saleFacade->confirmarVenda($sale, $request->user()?->id, [
                 'installments' => $installments,
                 'first_due_date' => $data['first_due_date'] ?? null,
                 'interval_days' => (int) ($data['interval_days'] ?? 30),
@@ -163,6 +168,22 @@ class SaleController extends Controller
         }
 
         return redirect()->route('sales.index')->with('success', 'Venda confirmada com sucesso!');
+    }
+
+    public function cancel(Request $request, Sale $sale): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'refund_confirmed' => ['nullable', 'boolean'],
+        ], ['reason.required' => 'Informe o motivo do cancelamento.']);
+
+        try {
+            $this->saleFacade->cancelarVenda($sale, $request->user()?->id, $data['reason'], $request->boolean('refund_confirmed'));
+        } catch (DomainException $e) {
+            return back()->withErrors(['sale' => $e->getMessage()]);
+        }
+
+        return redirect()->route('sales.index')->with('success', 'Venda cancelada com sucesso!');
     }
 
     public function printPreview(Sale $sale): View
@@ -199,11 +220,13 @@ class SaleController extends Controller
             ->filter(fn ($item) => is_array($item) && ((float) ($item['quantity'] ?? 0) > 0))
             ->map(function (array $item): array {
                 return [
-                    'catalog_item_id' => $item['catalog_item_id'] ?: null,
+                    'catalog_item_id' => ($item['catalog_item_id'] ?? null) ?: null,
                     'item_name' => $item['item_name'] ?? null,
                     'item_type' => $item['item_type'] ?? null,
                     'quantity' => (float) ($item['quantity'] ?? 0),
-                    'unit_price' => $item['unit_price'] === '' ? null : (float) ($item['unit_price'] ?? 0),
+                    'unit_price' => ($item['unit_price'] ?? '') === '' ? null : (float) $item['unit_price'],
+                    'width_mm' => $item['width_mm'] ?? null,
+                    'height_mm' => $item['height_mm'] ?? null,
                 ];
             })
             ->values()
@@ -282,11 +305,13 @@ class SaleController extends Controller
         return Sale::query()
             ->with(['client', 'items'])
             ->when($search !== '', function ($query) use ($search) {
-                $query->whereHas('client', function ($clientQuery) use ($search) {
-                    $clientQuery->where('name', 'like', "%{$search}%");
+                $query->where(function ($nested) use ($search) {
+                    $nested
+                        ->where('sale_number', 'like', "%{$search}%")
+                        ->orWhereHas('client', fn ($clientQuery) => $clientQuery->where('name', 'like', "%{$search}%"));
                 });
             })
-            ->when(in_array($status, ['pendente', 'confirmada'], true), fn ($query) => $query->where('status', $status))
+            ->when(in_array($status, ['pendente', 'confirmada', 'cancelada'], true), fn ($query) => $query->where('status', $status))
             ->when(is_numeric($minTotal), fn ($query) => $query->where('total', '>=', (float) $minTotal))
             ->when(is_numeric($maxTotal), fn ($query) => $query->where('total', '<=', (float) $maxTotal))
             ->orderBy($sortBy, $sortDir)

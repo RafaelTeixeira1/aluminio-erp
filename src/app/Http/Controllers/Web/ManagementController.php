@@ -22,18 +22,18 @@ class ManagementController extends Controller
 {
     public function dashboard(): View
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
 
         $todayStart = Carbon::today();
         $monthStart = Carbon::now()->startOfMonth();
         $weekStart = Carbon::now()->subDays(6)->startOfDay();
 
         $salesTodayCount = Schema::hasTable('sales')
-            ? (int) Sale::query()->whereDate('created_at', $todayStart)->count()
+            ? (int) Sale::query()->notCanceled()->whereDate('created_at', $todayStart)->count()
             : 0;
 
         $revenueToday = $canViewFinancial && Schema::hasTable('sales')
-            ? (float) (Sale::query()->whereDate('created_at', $todayStart)->sum('total') ?? 0)
+            ? (float) (Sale::query()->confirmed()->whereDate('confirmed_at', $todayStart)->sum('total') ?? 0)
             : 0.0;
 
         $openQuotes = Schema::hasTable('quotes')
@@ -71,24 +71,24 @@ class ManagementController extends Controller
         if ($canViewFinancial) {
             if (Schema::hasTable('payables')) {
                 $overduePayables = (int) DB::table('payables')
-                    ->where('status', 'aberto')
+                    ->whereIn('status', ['aberto', 'parcial'])
                     ->whereDate('due_date', '<', $todayStart)
                     ->count();
 
                 $totalOverduePayables = (float) (DB::table('payables')
-                    ->where('status', 'aberto')
+                    ->whereIn('status', ['aberto', 'parcial'])
                     ->whereDate('due_date', '<', $todayStart)
                     ->sum(DB::raw('balance')) ?? 0);
             }
 
             if (Schema::hasTable('receivables')) {
                 $overdueReceivables = (int) DB::table('receivables')
-                    ->where('status', 'aberto')
+                    ->whereIn('status', ['aberto', 'parcial'])
                     ->whereDate('due_date', '<', $todayStart)
                     ->count();
 
                 $totalOverdueReceivables = (float) (DB::table('receivables')
-                    ->where('status', 'aberto')
+                    ->whereIn('status', ['aberto', 'parcial'])
                     ->whereDate('due_date', '<', $todayStart)
                     ->sum(DB::raw('balance')) ?? 0);
             }
@@ -98,6 +98,7 @@ class ManagementController extends Controller
         $weeklySales = Schema::hasTable('sales')
             ? DB::table('sales')
                 ->selectRaw('DATE(created_at) as day, COUNT(*) as qty, SUM(total) as total')
+                ->where('status', '!=', Sale::STATUS_CANCELED)
                 ->where('created_at', '>=', $weekStart)
                 ->groupBy('day')
                 ->orderBy('day')
@@ -110,6 +111,7 @@ class ManagementController extends Controller
                 ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
                 ->selectRaw('COALESCE(catalog_items.name, sale_items.item_name) as item_name')
                 ->selectRaw('SUM(sale_items.quantity) as qty')
+                ->where('sales.status', '!=', Sale::STATUS_CANCELED)
                 ->where('sales.created_at', '>=', $monthStart)
                 ->groupBy('catalog_items.name', 'sale_items.item_name')
                 ->orderByDesc('qty')
@@ -120,7 +122,7 @@ class ManagementController extends Controller
         $recentSales = Schema::hasTable('sales')
             ? DB::table('sales')
                 ->leftJoin('clients', 'clients.id', '=', 'sales.client_id')
-                ->select('sales.id', 'sales.total', 'sales.status', 'sales.created_at', 'clients.name as client_name')
+                ->select('sales.id', 'sales.sale_number', 'sales.total', 'sales.status', 'sales.created_at', 'clients.name as client_name')
                 ->orderByDesc('sales.created_at')
                 ->limit(5)
                 ->get()
@@ -231,8 +233,7 @@ class ManagementController extends Controller
      */
     private function buildReportsData(Request $request): array
     {
-        $profile = (string) ($request->user()?->profile ?? '');
-        $canViewFinancial = $profile !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
 
         if (!Schema::hasTable('sales')) {
             return [
@@ -272,13 +273,20 @@ class ManagementController extends Controller
 
         $salesQuery = Sale::query()
             ->whereBetween('created_at', [$startDate, $endDate])
-            ->when(in_array($filters['status'], ['pendente', 'confirmada'], true), fn ($query) => $query->where('status', $filters['status']))
+            ->when(
+                in_array($filters['status'], ['pendente', 'confirmada'], true),
+                fn ($query) => $query->where('status', $filters['status']),
+                fn ($query) => $query->notCanceled(),
+            )
             ->when(is_int($filters['category_id']), function ($query) use ($filters) {
                 $query->whereHas('items.catalogItem', fn ($itemQuery) => $itemQuery->where('category_id', $filters['category_id']));
             });
 
         $salesCount = (int) (clone $salesQuery)->count();
-        $revenue = (float) ((clone $salesQuery)->sum('total') ?? 0);
+        // Sem filtro de status, faturamento e so o que foi confirmado.
+        $revenue = (float) (clone $salesQuery)
+            ->when($filters['status'] !== 'pendente', fn ($query) => $query->confirmed())
+            ->sum('total');
 
         $quoteCount = Schema::hasTable('quotes')
             ? (int) DB::table('quotes')->whereBetween('created_at', [$startDate, $endDate])->count()
@@ -364,7 +372,11 @@ class ManagementController extends Controller
             ->selectRaw('COALESCE(catalog_items.name, sale_items.item_name) as item_name')
             ->selectRaw('SUM(sale_items.line_total) as total_value')
             ->whereBetween('sales.created_at', [$startDate, $endDate])
-            ->when(in_array($status, ['pendente', 'confirmada'], true), fn ($query) => $query->where('sales.status', $status))
+            ->when(
+                in_array($status, ['pendente', 'confirmada'], true),
+                fn ($query) => $query->where('sales.status', $status),
+                fn ($query) => $query->where('sales.status', '!=', Sale::STATUS_CANCELED),
+            )
             ->when(is_int($categoryId), fn ($query) => $query->where('catalog_items.category_id', $categoryId))
             ->groupBy('catalog_items.name', 'sale_items.item_name')
             ->orderByDesc('total_value')

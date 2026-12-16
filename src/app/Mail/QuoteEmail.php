@@ -14,21 +14,21 @@ class QuoteEmail extends Mailable
 {
     use Queueable, SerializesModels;
 
-    public function __construct(private readonly Quote $quote)
+    public function __construct(private readonly Quote $quote, private readonly string $pdfContent)
     {
     }
 
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "Orçamento #{$this->quote->id} - SD Aluminios",
+            subject: 'Orçamento '.$this->quote->display_number.' - '.config('app.company_name', config('app.name')),
         );
     }
 
     public function content(): Content
     {
         return new Content(
-            view: 'emails.quote',
+            markdown: 'emails.quote',
             with: [
                 'quote' => $this->quote,
                 'clientName' => $this->quote->client?->name,
@@ -42,8 +42,7 @@ class QuoteEmail extends Mailable
     public function attachments(): array
     {
         return [
-            Attachment::fromPath(storage_path('app/temp/quote-'.$this->quote->id.'.pdf'))
-                ->as('orcamento-'.$this->quote->id.'.pdf')
+            Attachment::fromData(fn (): string => $this->pdfContent, 'orcamento-'.$this->quote->id.'.pdf')
                 ->withMime('application/pdf'),
         ];
     }

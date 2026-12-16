@@ -44,7 +44,7 @@ class ReceivableService
             'balance' => $total,
             'due_date' => now()->toDateString(),
             'settled_at' => null,
-            'notes' => 'Gerado automaticamente na confirmacao da venda #'.$sale->id,
+            'notes' => 'Gerado automaticamente na confirmacao da venda '.$sale->display_number,
         ]);
 
         $this->auditLogService->record(
@@ -63,59 +63,66 @@ class ReceivableService
 
     public function settle(Receivable $receivable, float $amount, ?int $userId, ?Carbon $paidAt = null, ?string $notes = null): Receivable
     {
-        if (in_array($receivable->status, ['quitado', 'cancelado'], true)) {
-            throw new DomainException('Titulo nao pode receber baixa nesse status.');
-        }
+        $amount = round($amount, 2);
 
-        if ($amount <= 0) {
-            throw new DomainException('Valor da baixa deve ser maior que zero.');
-        }
+        return DB::transaction(function () use ($receivable, $amount, $userId, $paidAt, $notes): Receivable {
+            // Trava e rele o titulo: duas baixas simultaneas nao podem usar o mesmo saldo.
+            $receivable = Receivable::query()->whereKey($receivable->getKey())->lockForUpdate()->firstOrFail();
 
-        $currentBalance = (float) $receivable->balance;
-        if ($amount > $currentBalance) {
-            throw new DomainException('Valor da baixa maior que o saldo em aberto.');
-        }
+            if (in_array($receivable->status, ['quitado', 'cancelado'], true)) {
+                throw new DomainException('Titulo nao pode receber baixa nesse status.');
+            }
 
-        $newPaid = (float) $receivable->amount_paid + $amount;
-        $newBalance = max(0, (float) $receivable->amount_total - $newPaid);
-        $fullySettled = $newBalance <= 0.00001;
+            if ($amount <= 0) {
+                throw new DomainException('Valor da baixa deve ser maior que zero.');
+            }
 
-        $effectivePaidAt = $paidAt ?? now();
+            $currentBalance = (float) $receivable->balance;
+            if ($amount > $currentBalance) {
+                throw new DomainException('Valor da baixa maior que o saldo em aberto.');
+            }
 
-        $receivable->update([
-            'amount_paid' => $newPaid,
-            'balance' => $newBalance,
-            'status' => $fullySettled ? 'quitado' : 'parcial',
-            'settled_by_user_id' => $userId,
-            'settled_at' => $fullySettled ? $effectivePaidAt : null,
-            'notes' => $notes !== null && trim($notes) !== '' ? $notes : $receivable->notes,
-        ]);
+            $newPaid = round((float) $receivable->amount_paid + $amount, 2);
+            $newBalance = max(0, round((float) $receivable->amount_total - $newPaid, 2));
+            $fullySettled = $newBalance <= 0;
 
-        $this->cashFlowService->registerEntry(
-            type: 'entrada',
-            amount: $amount,
-            description: 'Baixa conta a receber #'.$receivable->id,
-            originType: 'receivable',
-            originId: $receivable->id,
-            userId: $userId,
-            occurredAt: $effectivePaidAt,
-            notes: $notes,
-        );
+            $effectivePaidAt = $paidAt ?? now();
 
-        $this->auditLogService->record(
-            action: 'receivable.settled',
-            userId: $userId,
-            entityType: Receivable::class,
-            entityId: $receivable->id,
-            payload: [
-                'amount' => $amount,
+            $receivable->update([
                 'amount_paid' => $newPaid,
                 'balance' => $newBalance,
                 'status' => $fullySettled ? 'quitado' : 'parcial',
-            ],
-        );
+                'settled_by_user_id' => $userId,
+                'settled_at' => $fullySettled ? $effectivePaidAt : null,
+                'notes' => $notes !== null && trim($notes) !== '' ? $notes : $receivable->notes,
+            ]);
 
-        return $receivable->fresh(['client', 'sale', 'settledBy']);
+            $this->cashFlowService->registerEntry(
+                type: 'entrada',
+                amount: $amount,
+                description: 'Baixa conta a receber #'.$receivable->id,
+                originType: 'receivable',
+                originId: $receivable->id,
+                userId: $userId,
+                occurredAt: $effectivePaidAt,
+                notes: $notes,
+            );
+
+            $this->auditLogService->record(
+                action: 'receivable.settled',
+                userId: $userId,
+                entityType: Receivable::class,
+                entityId: $receivable->id,
+                payload: [
+                    'amount' => $amount,
+                    'amount_paid' => $newPaid,
+                    'balance' => $newBalance,
+                    'status' => $fullySettled ? 'quitado' : 'parcial',
+                ],
+            );
+
+            return $receivable->fresh(['client', 'sale', 'settledBy']);
+        });
     }
 
     /**
@@ -136,23 +143,29 @@ class ReceivableService
             throw new DomainException('Intervalo de parcelas deve ser maior que zero.');
         }
 
-        if ((float) $receivable->amount_paid > 0 || (float) $receivable->balance < (float) $receivable->amount_total) {
-            throw new DomainException('Nao e possivel parcelar titulo com baixa parcial.');
-        }
+        return DB::transaction(function () use ($receivable, $installments, $firstDueDate, $intervalDays, $userId) {
+            $receivable = Receivable::query()->whereKey($receivable->getKey())->lockForUpdate()->first();
+            if ($receivable === null) {
+                throw new DomainException('Titulo ja esta parcelado.');
+            }
 
-        if (!in_array($receivable->status, ['aberto'], true)) {
-            throw new DomainException('Apenas titulos em aberto podem ser parcelados.');
-        }
+            if ((float) $receivable->amount_paid > 0 || (float) $receivable->balance < (float) $receivable->amount_total) {
+                throw new DomainException('Nao e possivel parcelar titulo com baixa parcial.');
+            }
 
-        if ((int) $receivable->installment_count > 1) {
-            throw new DomainException('Titulo ja esta parcelado.');
-        }
+            if (!in_array($receivable->status, ['aberto'], true)) {
+                throw new DomainException('Apenas titulos em aberto podem ser parcelados.');
+            }
 
-        $totalCents = (int) round(((float) $receivable->amount_total) * 100);
-        $baseCents = intdiv($totalCents, $installments);
-        $remainder = $totalCents % $installments;
+            if ((int) $receivable->installment_count > 1) {
+                throw new DomainException('Titulo ja esta parcelado.');
+            }
 
-        return DB::transaction(function () use ($receivable, $installments, $firstDueDate, $intervalDays, $userId, $baseCents, $remainder) {
+            $totalCents = (int) round(((float) $receivable->amount_total) * 100);
+            $baseCents = intdiv($totalCents, $installments);
+            $remainder = $totalCents % $installments;
+
+            $now = now();
             $payloads = [];
             for ($i = 1; $i <= $installments; $i++) {
                 $installmentCents = $baseCents + ($i <= $remainder ? 1 : 0);
@@ -172,6 +185,9 @@ class ReceivableService
                     'due_date' => $firstDueDate->copy()->addDays(($i - 1) * $intervalDays)->toDateString(),
                     'settled_at' => null,
                     'notes' => $receivable->notes,
+                    // insert() em lote nao preenche os timestamps.
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ];
             }
 
@@ -195,6 +211,61 @@ class ReceivableService
                 ->where('sale_id', $receivable->sale_id)
                 ->orderBy('installment_number')
                 ->get();
+        });
+    }
+
+    /**
+     * Cancela os titulos de uma venda que esta sendo cancelada.
+     * Se ja houve recebimento, so continua com a devolucao ao cliente confirmada, que sai do caixa.
+     *
+     * @return float valor devolvido
+     */
+    public function cancelForSale(Sale $sale, ?int $userId, bool $refundConfirmed = false): float
+    {
+        return DB::transaction(function () use ($sale, $userId, $refundConfirmed): float {
+            $receivables = Receivable::query()
+                ->where('sale_id', $sale->id)
+                ->where('status', '!=', 'cancelado')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $received = round((float) $receivables->sum(fn (Receivable $r): float => (float) $r->amount_paid), 2);
+
+            if ($received > 0 && !$refundConfirmed) {
+                throw new DomainException(
+                    'Venda com recebimento registrado (R$ '.number_format($received, 2, ',', '.').'). Confirme a devolucao ao cliente para cancelar.'
+                );
+            }
+
+            foreach ($receivables as $receivable) {
+                $receivable->update(['status' => 'cancelado', 'balance' => 0]);
+
+                $this->auditLogService->record(
+                    action: 'receivable.cancelled_by_sale',
+                    userId: $userId,
+                    entityType: Receivable::class,
+                    entityId: $receivable->id,
+                    payload: [
+                        'sale_id' => $sale->id,
+                        'amount_total' => (float) $receivable->amount_total,
+                        'amount_paid' => (float) $receivable->amount_paid,
+                    ],
+                );
+            }
+
+            if ($received > 0) {
+                $this->cashFlowService->registerEntry(
+                    type: 'saida',
+                    amount: $received,
+                    description: 'Devolucao ao cliente - venda '.$sale->display_number.' cancelada',
+                    originType: 'venda_cancelada',
+                    originId: $sale->id,
+                    userId: $userId,
+                );
+            }
+
+            return $received;
         });
     }
 }

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Payable;
 use Carbon\Carbon;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 
 class PayableService
 {
@@ -55,79 +56,90 @@ class PayableService
 
     public function settle(Payable $payable, float $amount, ?int $userId, ?Carbon $paidAt = null, ?string $notes = null): Payable
     {
-        if (in_array($payable->status, ['quitado', 'cancelado'], true)) {
-            throw new DomainException('Conta nao pode receber baixa nesse status.');
-        }
+        $amount = round($amount, 2);
 
-        if ($amount <= 0) {
-            throw new DomainException('Valor da baixa deve ser maior que zero.');
-        }
+        return DB::transaction(function () use ($payable, $amount, $userId, $paidAt, $notes): Payable {
+            // Trava e rele o titulo: duas baixas simultaneas nao podem usar o mesmo saldo.
+            $payable = Payable::query()->whereKey($payable->getKey())->lockForUpdate()->firstOrFail();
 
-        $currentBalance = (float) $payable->balance;
-        if ($amount > $currentBalance) {
-            throw new DomainException('Valor da baixa maior que o saldo em aberto.');
-        }
+            if (in_array($payable->status, ['quitado', 'cancelado'], true)) {
+                throw new DomainException('Conta nao pode receber baixa nesse status.');
+            }
 
-        $newPaid = (float) $payable->amount_paid + $amount;
-        $newBalance = max(0, (float) $payable->amount_total - $newPaid);
-        $fullySettled = $newBalance <= 0.00001;
-        $effectivePaidAt = $paidAt ?? now();
+            if ($amount <= 0) {
+                throw new DomainException('Valor da baixa deve ser maior que zero.');
+            }
 
-        $payable->update([
-            'amount_paid' => $newPaid,
-            'balance' => $newBalance,
-            'status' => $fullySettled ? 'quitado' : 'parcial',
-            'settled_by_user_id' => $userId,
-            'paid_at' => $effectivePaidAt,
-            'notes' => $notes !== null && trim($notes) !== '' ? $notes : $payable->notes,
-        ]);
+            $currentBalance = (float) $payable->balance;
+            if ($amount > $currentBalance) {
+                throw new DomainException('Valor da baixa maior que o saldo em aberto.');
+            }
 
-        $this->cashFlowService->registerEntry(
-            type: 'saida',
-            amount: $amount,
-            description: 'Baixa conta a pagar #'.$payable->id.' - '.$payable->vendor_name,
-            originType: 'payable',
-            originId: $payable->id,
-            userId: $userId,
-            occurredAt: $effectivePaidAt,
-            notes: $notes,
-        );
+            $newPaid = round((float) $payable->amount_paid + $amount, 2);
+            $newBalance = max(0, round((float) $payable->amount_total - $newPaid, 2));
+            $fullySettled = $newBalance <= 0;
+            $effectivePaidAt = $paidAt ?? now();
 
-        $this->auditLogService->record(
-            action: 'payable.settled',
-            userId: $userId,
-            entityType: Payable::class,
-            entityId: $payable->id,
-            payload: [
-                'amount' => $amount,
+            $payable->update([
                 'amount_paid' => $newPaid,
                 'balance' => $newBalance,
                 'status' => $fullySettled ? 'quitado' : 'parcial',
-            ],
-        );
+                'settled_by_user_id' => $userId,
+                'paid_at' => $effectivePaidAt,
+                'notes' => $notes !== null && trim($notes) !== '' ? $notes : $payable->notes,
+            ]);
 
-        return $payable->fresh(['createdBy', 'settledBy']);
+            $this->cashFlowService->registerEntry(
+                type: 'saida',
+                amount: $amount,
+                description: 'Baixa conta a pagar #'.$payable->id.' - '.$payable->vendor_name,
+                originType: 'payable',
+                originId: $payable->id,
+                userId: $userId,
+                occurredAt: $effectivePaidAt,
+                notes: $notes,
+            );
+
+            $this->auditLogService->record(
+                action: 'payable.settled',
+                userId: $userId,
+                entityType: Payable::class,
+                entityId: $payable->id,
+                payload: [
+                    'amount' => $amount,
+                    'amount_paid' => $newPaid,
+                    'balance' => $newBalance,
+                    'status' => $fullySettled ? 'quitado' : 'parcial',
+                ],
+            );
+
+            return $payable->fresh(['createdBy', 'settledBy']);
+        });
     }
 
     public function cancel(Payable $payable, ?string $notes = null): Payable
     {
-        if ($payable->status === 'quitado') {
-            throw new DomainException('Conta quitada nao pode ser cancelada.');
-        }
+        return DB::transaction(function () use ($payable, $notes): Payable {
+            $payable = Payable::query()->whereKey($payable->getKey())->lockForUpdate()->firstOrFail();
 
-        $payable->update([
-            'status' => 'cancelado',
-            'notes' => $notes !== null && trim($notes) !== '' ? $notes : $payable->notes,
-        ]);
+            if ($payable->status === 'quitado') {
+                throw new DomainException('Conta quitada nao pode ser cancelada.');
+            }
 
-        $this->auditLogService->record(
-            action: 'payable.canceled',
-            userId: $payable->settled_by_user_id,
-            entityType: Payable::class,
-            entityId: $payable->id,
-            payload: ['status' => 'cancelado'],
-        );
+            $payable->update([
+                'status' => 'cancelado',
+                'notes' => $notes !== null && trim($notes) !== '' ? $notes : $payable->notes,
+            ]);
 
-        return $payable->fresh(['createdBy', 'settledBy']);
+            $this->auditLogService->record(
+                action: 'payable.canceled',
+                userId: $payable->settled_by_user_id,
+                entityType: Payable::class,
+                entityId: $payable->id,
+                payload: ['status' => 'cancelado'],
+            );
+
+            return $payable->fresh(['createdBy', 'settledBy']);
+        });
     }
 }

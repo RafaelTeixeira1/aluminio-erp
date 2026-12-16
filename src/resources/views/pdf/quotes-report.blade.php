@@ -75,7 +75,7 @@
         <tbody>
             @forelse($quotes as $quote)
                 <tr>
-                    <td>{{ $quote->id }}</td>
+                    <td>{{ $quote->display_number }}</td>
                     <td>{{ $quote->client?->name ?? 'Orcamento rapido' }}</td>
                     <td>{{ ucfirst($quote->status) }}</td>
                     <td>{{ $quote->valid_until?->format('d/m/Y') ?? '-' }}</td>

@@ -75,7 +75,14 @@ Artisan::command('db:seed-if-empty', function () {
         return self::SUCCESS;
     }
 
-    $this->info('Banco vazio: executando ProductionSeeder.');
+    if ((string) config('app.admin.email') === ''
+        || strlen((string) config('app.admin.password')) < \Database\Seeders\ProductionSeeder::MIN_PASSWORD_LENGTH) {
+        $this->warn('Banco vazio e sem administrador: defina ADMIN_EMAIL e ADMIN_PASSWORD (minimo 12 caracteres) e reinicie.');
+
+        return self::SUCCESS;
+    }
+
+    $this->info('Banco vazio: criando o administrador inicial.');
 
     return $this->call('db:seed', [
         '--class' => 'Database\\Seeders\\ProductionSeeder',

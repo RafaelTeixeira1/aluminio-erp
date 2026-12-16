@@ -6,7 +6,6 @@ use App\Mail\QuoteEmail;
 use App\Models\Quote;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 
 class EmailService
 {
@@ -21,10 +20,6 @@ class EmailService
     {
         $quote->loadMissing(['client', 'items', 'designSketches', 'pieceDesigns']);
 
-        // Gerar PDF temporário
-        $pdfFileName = 'quote-'.$quote->id.'.pdf';
-        $pdfPath = 'temp/'.$pdfFileName;
-
         $pdf = Pdf::loadView('pdf.quote', [
             'quote' => $quote,
             'previewMode' => false,
@@ -32,13 +27,7 @@ class EmailService
             'quoteSettings' => $this->quoteDocumentSettingsService->load(),
         ])->setPaper('a4');
 
-        Storage::disk('local')->put($pdfPath, $pdf->output());
-
-        // Enviar email
-        Mail::to($recipientEmail)->send(new QuoteEmail($quote));
-
-        // Limpar arquivo temporário após envio (opcional: deixar para limpeza em background job)
-        // Storage::disk('local')->delete($pdfPath);
+        Mail::to($recipientEmail)->send(new QuoteEmail($quote, $pdf->output()));
     }
 
     /**

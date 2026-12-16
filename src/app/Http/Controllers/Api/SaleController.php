@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Sale;
+use App\Services\SaleFacade;
 use App\Services\SaleService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -11,13 +12,15 @@ use Illuminate\Http\Request;
 
 class SaleController extends Controller
 {
-    public function __construct(private readonly SaleService $saleService)
-    {
+    public function __construct(
+        private readonly SaleService $saleService,
+        private readonly SaleFacade $saleFacade,
+    ) {
     }
 
     public function index(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $perPage = min((int) $request->integer('per_page', 15), 100);
 
         $sales = Sale::query()
@@ -39,18 +42,13 @@ class SaleController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'client_id' => ['nullable', 'integer', 'exists:clients,id'],
             'discount' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $sale = Sale::query()->create([
-            'client_id' => $data['client_id'] ?? null,
-            'discount' => $data['discount'] ?? 0,
-            'status' => 'pendente',
-            'created_by_user_id' => $request->user()?->id,
-        ]);
+        $sale = $this->saleService->create($data, [], $request->user()?->id);
 
         $payload = $sale->toArray();
         if (!$canViewFinancial) {
@@ -64,7 +62,7 @@ class SaleController extends Controller
 
     public function show(Sale $venda): JsonResponse
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
         $payload = $venda->load(['client', 'quote', 'items.catalogItem'])->toArray();
 
         if (!$canViewFinancial) {
@@ -78,7 +76,7 @@ class SaleController extends Controller
 
     public function replaceItems(Request $request, Sale $venda): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.catalog_item_id' => ['nullable', 'integer', 'exists:catalog_items,id'],
@@ -86,6 +84,8 @@ class SaleController extends Controller
             'items.*.item_type' => ['nullable', 'in:produto,acessorio'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.width_mm' => ['nullable', 'numeric', 'gt:0'],
+            'items.*.height_mm' => ['nullable', 'numeric', 'gt:0'],
             'items.*.metadata' => ['nullable', 'array'],
         ]);
 
@@ -107,13 +107,37 @@ class SaleController extends Controller
 
     public function confirm(Request $request, Sale $venda): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         try {
-            $sale = $this->saleService->confirmSale($venda, $request->user()?->id);
+            $sale = $this->saleFacade->confirmarVenda($venda, $request->user()?->id);
         } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
+        $payload = $sale->toArray();
+        if (!$canViewFinancial) {
+            $payload = $this->maskFinancialFromSalePayload($payload);
+        }
+
+        $payload['can_view_financial'] = $canViewFinancial;
+
+        return response()->json($payload);
+    }
+
+    public function cancel(Request $request, Sale $venda): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'refund_confirmed' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $sale = $this->saleFacade->cancelarVenda($venda, $request->user()?->id, $data['reason'], $request->boolean('refund_confirmed'));
+        } catch (DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $payload = $sale->toArray();
         if (!$canViewFinancial) {
             $payload = $this->maskFinancialFromSalePayload($payload);

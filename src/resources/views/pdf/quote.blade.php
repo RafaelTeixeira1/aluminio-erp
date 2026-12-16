@@ -259,7 +259,7 @@
                 </div>
                 <div class="header-col right">
                     <p class="quote-title">ORCAMENTO</p>
-                    <p style="margin: 6px 0 0;"><strong>#{{ $quote->id }}</strong></p>
+                    <p style="margin: 6px 0 0;"><strong>{{ $quote->display_number }}</strong></p>
                     <p class="muted" style="margin: 2px 0 0;">Emissao: {{ optional($quote->created_at)->format('d/m/Y H:i') }}</p>
                     <p class="muted" style="margin: 2px 0 0;">Validade: {{ $quote->valid_until?->format('d/m/Y') ?? '-' }}</p>
                 </div>

@@ -55,13 +55,14 @@ class DocumentSequence extends Model
     public function formatNumber(int $number): string
     {
         $pattern = $this->pattern;
+        $today = now();
 
         // Substitui placeholders
         $result = str_replace('P', $this->prefix, $pattern);
-        $result = str_replace('%Y', date('Y'), $result);
-        $result = str_replace('%y', date('y'), $result);
-        $result = str_replace('%m', date('m'), $result);
-        $result = str_replace('%d', date('d'), $result);
+        $result = str_replace('%Y', $today->format('Y'), $result);
+        $result = str_replace('%y', $today->format('y'), $result);
+        $result = str_replace('%m', $today->format('m'), $result);
+        $result = str_replace('%d', $today->format('d'), $result);
 
         // Formata número com padding zero conforme pattern (ex: %06d -> 000001)
         if (preg_match('/%(\d+)d/', $result, $matches)) {
@@ -91,9 +92,9 @@ class DocumentSequence extends Model
         $shouldReset = false;
 
         if ($this->reset_frequency === 'annual') {
-            $shouldReset = !$lastReset || $lastReset->diffInDays($now) >= 365;
+            $shouldReset = !$lastReset || !$lastReset->isSameYear($now);
         } elseif ($this->reset_frequency === 'monthly') {
-            $shouldReset = !$lastReset || $lastReset->diffInDays($now) >= 30;
+            $shouldReset = !$lastReset || !$lastReset->isSameMonth($now);
         }
 
         if ($shouldReset) {

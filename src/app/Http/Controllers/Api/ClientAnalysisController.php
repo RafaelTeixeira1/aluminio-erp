@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\Quote;
 use App\Models\Receivable;
 use App\Models\Sale;
+use App\Services\FinancialReportService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,10 @@ use Illuminate\Support\Facades\DB;
 
 class ClientAnalysisController extends Controller
 {
+    public function __construct(private readonly FinancialReportService $financialReport)
+    {
+    }
+
     public function analysis(Request $request, Client $cliente): JsonResponse
     {
         $startDate = Carbon::parse((string) $request->query('start_date', now()->subMonths(12)->toDateString()));
@@ -21,6 +26,7 @@ class ClientAnalysisController extends Controller
 
         // Vendas
         $sales = Sale::query()
+            ->confirmed()
             ->where('client_id', $cliente->id)
             ->whereBetween('created_at', [$startDate->startOfDay(), $endDate->endOfDay()])
             ->get();
@@ -61,18 +67,19 @@ class ClientAnalysisController extends Controller
         $settledThisPeriod = (float) $receivablesSettled->sum('amount_paid');
 
         // Margem de lucro (estimada a partir de vendas)
-        $costAnalysis = $this->calculateCostAnalysis($sales);
+        $costAnalysis = $this->calculateCostAnalysis($cliente, $startDate, $endDate);
 
         // Produtos mais vendidos
         $topProducts = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
             ->where('sales.client_id', $cliente->id)
+            ->where('sales.status', Sale::STATUS_CONFIRMED)
             ->whereBetween('sales.created_at', [$startDate->startOfDay(), $endDate->endOfDay()])
             ->selectRaw('COALESCE(catalog_items.name, sale_items.item_name) as item_name')
             ->selectRaw('SUM(sale_items.quantity) as total_quantity')
             ->selectRaw('SUM(sale_items.line_total) as total_value')
-            ->groupBy('sale_items.catalog_item_id', 'item_name')
+            ->groupByRaw('sale_items.catalog_item_id, COALESCE(catalog_items.name, sale_items.item_name)')
             ->orderByDesc('total_value')
             ->limit(10)
             ->get();
@@ -117,9 +124,10 @@ class ClientAnalysisController extends Controller
             ->where('client_id', $cliente->id)
             ->orderByDesc('created_at')
             ->limit($limit)
-            ->get(['id', 'total', 'created_at'])
+            ->get(['id', 'total', 'created_at', 'status'])
             ->map(fn ($s) => [
                 'type' => 'venda',
+                'status' => $s->status,
                 'id' => $s->id,
                 'amount' => (float) $s->total,
                 'date' => $s->created_at->toDateString(),
@@ -168,6 +176,7 @@ class ClientAnalysisController extends Controller
         $endDate = now()->endOfMonth();
 
         $sales = Sale::query()
+            ->confirmed()
             ->where('client_id', $cliente->id)
             ->whereBetween('created_at', [$startDate, $endDate])
             ->get();
@@ -187,28 +196,20 @@ class ClientAnalysisController extends Controller
         return response()->json($revenue);
     }
 
-    private function calculateCostAnalysis(mixed $sales): array
+    /**
+     * @return array<string, float>
+     */
+    private function calculateCostAnalysis(Client $client, Carbon $from, Carbon $to): array
     {
-        $totalRevenue = (float) $sales->sum('total');
-        if ($totalRevenue === 0) {
-            return [
-                'estimated_revenue' => 0,
-                'estimated_cost' => 0,
-                'estimated_margin' => 0,
-                'estimated_margin_percentage' => 0,
-            ];
-        }
-
-        // Estimativa simplificada: 60% da receita é custo (pode ser ajustado conforme negócio)
-        $estimatedCost = $totalRevenue * 0.60;
-        $estimatedMargin = $totalRevenue - $estimatedCost;
-        $marginPercentage = ($estimatedMargin / $totalRevenue) * 100;
+        $cost = $this->financialReport->clientCost((int) $client->id, $from->copy()->startOfDay(), $to->copy()->endOfDay());
+        $margin = round($cost['revenue'] - $cost['cost'], 2);
 
         return [
-            'estimated_revenue' => $totalRevenue,
-            'estimated_cost' => $estimatedCost,
-            'estimated_margin' => $estimatedMargin,
-            'estimated_margin_percentage' => round($marginPercentage, 2),
+            'estimated_revenue' => $cost['revenue'],
+            'estimated_cost' => $cost['cost'],
+            'estimated_margin' => $margin,
+            'estimated_margin_percentage' => $cost['revenue'] > 0 ? round($margin / $cost['revenue'] * 100, 2) : 0.0,
+            'cost_coverage_pct' => $cost['coverage_pct'],
         ];
     }
 }

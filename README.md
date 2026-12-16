@@ -84,10 +84,23 @@ Pipeline de CI:
 - GitHub Actions em `.github/workflows/ci.yml`
 - Executa validacao de contrato OpenAPI e suite completa em push/PR para `main`
 
-Status atual da suíte:
 
-- 129 testes passando
-- 646 assertions
+O CI roda a suíte em SQLite e em MariaDB, porque a produção usa MySQL.
+
+## Usuários iniciais
+
+Em ambiente local, `php artisan db:seed` cria dados de exemplo e três usuários com a senha `12345678`: `admin@example.com`, `vendedor@example.com` e `estoque@example.com`. Esse seeder se recusa a rodar em produção.
+
+Em produção, o primeiro administrador é criado na inicialização, com `ADMIN_EMAIL` e `ADMIN_PASSWORD` (mínimo 12 caracteres), somente se o banco ainda não tiver usuários.
+
+## Regras de negócio
+
+- Orçamento `aberto` ou `aprovado` mantém os preços combinados; para usar o catálogo atual, marque a opção na edição.
+- Só orçamento `aberto` ou `aprovado`, dentro da validade, vira venda. Depois de convertido, fica travado.
+- Orçamento expirado ou cancelado é final. Para retomar a negociação, duplique: a cópia nasce com nova validade e preços atuais.
+- Só o admin cancela vendas. O cancelamento devolve estoque, cancela títulos e lança a devolução no caixa.
+- Vidro é cobrado por m², perfil por barra de 6 m. Os padrões de projeto usados estão em `src/docs/padroes-de-projeto.md`.
+- Faturamento conta apenas vendas confirmadas. O custo do DRE é a média das compras recebidas.
 
 ## API e perfis de acesso
 
@@ -95,7 +108,7 @@ As rotas de API usam autenticação por token e autorização por perfil.
 
 - `admin`: acesso completo (inclusive financeiro)
 - `vendedor`: operação comercial com restrição de campos financeiros
-- `estoquista`: operação de estoque
+- `estoquista`: operação de estoque, sem valores de vendas e orçamentos
 - `operador`: acesso operacional restrito
 
 ## Screenshots

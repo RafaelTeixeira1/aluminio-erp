@@ -16,10 +16,11 @@ class DashboardController extends Controller
 {
     public function summary(): JsonResponse
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
         $today = Carbon::today();
 
         $salesToday = Sale::query()
+            ->notCanceled()
             ->whereDate('created_at', $today)
             ->count();
 
@@ -69,7 +70,7 @@ class DashboardController extends Controller
 
     public function activities(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
 
         $data = $request->validate([
             'limit' => ['nullable', 'integer', 'min:1', 'max:30'],
@@ -255,7 +256,7 @@ class DashboardController extends Controller
 
     public function feed(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
 
         $data = $request->validate([
             'limit' => ['nullable', 'integer', 'min:1', 'max:50'],
@@ -426,7 +427,7 @@ class DashboardController extends Controller
 
     public function kpis(): JsonResponse
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
         $today = Carbon::today();
         $week = 7;
 
@@ -460,10 +461,12 @@ class DashboardController extends Controller
 
         // Vendas KPIs - comparação de período
         $thisWeekSalesCount = Sale::query()
+            ->notCanceled()
             ->where('created_at', '>=', Carbon::now()->subDays($week)->startOfDay())
             ->count();
 
         $lastWeekSalesCount = Sale::query()
+            ->notCanceled()
             ->where('created_at', '>=', Carbon::now()->subDays($week * 2)->startOfDay())
             ->where('created_at', '<', Carbon::now()->subDays($week)->startOfDay())
             ->count();
@@ -508,41 +511,41 @@ class DashboardController extends Controller
 
         if ($canViewFinancial && DB::getSchemaBuilder()->hasTable('payables')) {
             $overduePayables = DB::table('payables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->whereDate('due_date', '<', $today)
                 ->count();
 
             $totalPayablesOverdue = DB::table('payables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->whereDate('due_date', '<', $today)
                 ->sum(DB::raw('balance'));
 
             $openPayables = DB::table('payables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->count();
 
             $totalPayablesOpen = DB::table('payables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->sum(DB::raw('balance'));
         }
 
         if ($canViewFinancial && DB::getSchemaBuilder()->hasTable('receivables')) {
             $overdueReceivables = DB::table('receivables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->whereDate('due_date', '<', $today)
                 ->count();
 
             $totalReceivablesOverdue = DB::table('receivables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->whereDate('due_date', '<', $today)
                 ->sum(DB::raw('balance'));
 
             $openReceivables = DB::table('receivables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->count();
 
             $totalReceivablesOpen = DB::table('receivables')
-                ->where('status', 'aberto')
+                ->whereIn('status', ['aberto', 'parcial'])
                 ->sum(DB::raw('balance'));
         }
 
