@@ -8,10 +8,8 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -20,22 +18,6 @@ class FinancialStatementController extends Controller
     public function index(Request $request): View
     {
         $filters = $this->extractFilters($request);
-
-        if (!Schema::hasTable('cash_entries')) {
-            return view('financial.dre', [
-                'summary' => [
-                    'gross_revenue' => 0,
-                    'operational_expenses' => 0,
-                    'net_profit' => 0,
-                    'profit_margin' => 0,
-                ],
-                'incomeByOrigin' => collect(),
-                'expensesByCategory' => collect(),
-                'entries' => new LengthAwarePaginator([], 0, 20),
-                'filters' => $filters,
-                'setupRequired' => true,
-            ]);
-        }
 
         $baseQuery = $this->entryQuery($filters);
 
@@ -78,10 +60,6 @@ class FinancialStatementController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse|RedirectResponse
     {
-        if (!Schema::hasTable('cash_entries')) {
-            return back()->withErrors(['dre' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $summary = $this->summary($filters);
         $incomeByOrigin = $this->incomeByOrigin($filters);
@@ -124,10 +102,6 @@ class FinancialStatementController extends Controller
 
     public function exportPdf(Request $request): Response|RedirectResponse
     {
-        if (!Schema::hasTable('cash_entries')) {
-            return back()->withErrors(['dre' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $summary = $this->summary($filters);
         $incomeByOrigin = $this->incomeByOrigin($filters);
@@ -211,10 +185,6 @@ class FinancialStatementController extends Controller
         $periodFrom = $filters['period_from'] ?? now()->startOfMonth()->toDateString();
         $periodTo = $filters['period_to'] ?? now()->endOfMonth()->toDateString();
         $search = $filters['search'] ?? '';
-
-        if (!Schema::hasTable('payables')) {
-            return collect();
-        }
 
         $payableCategories = DB::table('cash_entries')
             ->leftJoin('payables', function ($join) {

@@ -12,8 +12,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -27,31 +25,15 @@ class PayableController extends Controller
     {
         $filters = $this->extractFilters($request);
 
-        if (!Schema::hasTable('payables')) {
-            return view('payables.index', [
-                'payables' => new LengthAwarePaginator([], 0, 20),
-                'summary' => [
-                    'open_count' => 0,
-                    'overdue_count' => 0,
-                    'open_balance' => 0,
-                    'paid_today' => 0,
-                ],
-                'filters' => $filters,
-                'setupRequired' => true,
-            ]);
-        }
-
         $payables = $this->payableQuery($filters)
             ->paginate(20)
             ->withQueryString();
 
         $paidToday = 0.0;
-        if (Schema::hasTable('cash_entries')) {
-            $paidToday = (float) (CashEntry::query()
-                ->where('type', 'saida')
-                ->whereDate('occurred_at', now()->toDateString())
-                ->sum('amount') ?? 0);
-        }
+        $paidToday = (float) (CashEntry::query()
+            ->where('type', 'saida')
+            ->whereDate('occurred_at', now()->toDateString())
+            ->sum('amount') ?? 0);
 
         $summary = [
             'open_count' => (int) Payable::query()->whereIn('status', ['aberto', 'parcial'])->count(),
@@ -74,10 +56,6 @@ class PayableController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        if (!Schema::hasTable('payables')) {
-            return back()->withErrors(['payable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'vendor_name' => ['required', 'string', 'max:160'],
             'description' => ['required', 'string', 'max:200'],
@@ -99,10 +77,6 @@ class PayableController extends Controller
 
     public function update(Request $request, Payable $payable): RedirectResponse
     {
-        if (!Schema::hasTable('payables')) {
-            return back()->withErrors(['payable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'vendor_name' => ['required', 'string', 'max:160'],
             'description' => ['required', 'string', 'max:200'],
@@ -126,10 +100,6 @@ class PayableController extends Controller
 
     public function settle(Request $request, Payable $payable): RedirectResponse
     {
-        if (!Schema::hasTable('payables')) {
-            return back()->withErrors(['payable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0'],
             'paid_at' => ['nullable', 'date'],
@@ -153,10 +123,6 @@ class PayableController extends Controller
 
     public function cancel(Request $request, Payable $payable): RedirectResponse
     {
-        if (!Schema::hasTable('payables')) {
-            return back()->withErrors(['payable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $data = $request->validate([
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -172,10 +138,6 @@ class PayableController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse|RedirectResponse
     {
-        if (!Schema::hasTable('payables')) {
-            return back()->withErrors(['payable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $filename = 'contas-a-pagar-'.now()->format('Ymd-His').'.csv';
 
@@ -221,10 +183,6 @@ class PayableController extends Controller
 
     public function exportPdf(Request $request): Response|RedirectResponse
     {
-        if (!Schema::hasTable('payables')) {
-            return back()->withErrors(['payable' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $payables = $this->payableQuery($filters)->get();
 

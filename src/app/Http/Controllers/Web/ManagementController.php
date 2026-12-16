@@ -14,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -28,39 +27,31 @@ class ManagementController extends Controller
         $monthStart = Carbon::now()->startOfMonth();
         $weekStart = Carbon::now()->subDays(6)->startOfDay();
 
-        $salesTodayCount = Schema::hasTable('sales')
-            ? (int) Sale::query()->notCanceled()->whereDate('created_at', $todayStart)->count()
-            : 0;
+        $salesTodayCount = (int) Sale::query()->notCanceled()->whereDate('created_at', $todayStart)->count();
 
-        $revenueToday = $canViewFinancial && Schema::hasTable('sales')
+        $revenueToday = $canViewFinancial
             ? (float) (Sale::query()->confirmed()->whereDate('confirmed_at', $todayStart)->sum('total') ?? 0)
             : 0.0;
 
-        $openQuotes = Schema::hasTable('quotes')
-            ? (int) DB::table('quotes')->where('status', 'aberto')->count()
-            : 0;
+        // Contagens da mesma tabela saem em uma consulta so.
+        $quoteCounts = DB::table('quotes')
+            ->whereNull('deleted_at')
+            ->selectRaw("SUM(CASE WHEN status = 'aberto' THEN 1 ELSE 0 END) as open_count")
+            ->selectRaw(
+                "SUM(CASE WHEN status IN ('aberto', 'aprovado') AND valid_until < ? THEN 1 ELSE 0 END) as overdue_count",
+                [$todayStart->toDateString()],
+            )
+            ->first();
 
-        $overdueQuotes = Schema::hasTable('quotes')
-            ? (int) DB::table('quotes')
-                ->whereIn('status', ['aberto', 'aprovado'])
-                ->whereNotNull('valid_until')
-                ->whereDate('valid_until', '<', $todayStart)
-                ->count()
-            : 0;
-
-        // Stock KPIs
-        $criticalStockCount = Schema::hasTable('catalog_items')
-            ? (int) CatalogItem::query()->where('is_active', true)->whereColumn('stock', '<=', 'stock_minimum')->count()
-            : 0;
-
-        $outOfStockCount = Schema::hasTable('catalog_items')
-            ? (int) CatalogItem::query()->where('is_active', true)->where('stock', '<=', 0)->count()
-            : 0;
+        $stockCounts = CatalogItem::query()
+            ->toBase()
+            ->where('is_active', true)
+            ->selectRaw('SUM(CASE WHEN stock <= stock_minimum THEN 1 ELSE 0 END) as critical_count')
+            ->selectRaw('SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END) as out_count')
+            ->first();
 
         // Purchase Orders KPIs
-        $pendingPurchaseOrders = Schema::hasTable('purchase_orders')
-            ? (int) DB::table('purchase_orders')->whereIn('status', ['aberto', 'parcial'])->count()
-            : 0;
+        $pendingPurchaseOrders = (int) DB::table('purchase_orders')->whereIn('status', ['aberto', 'parcial'])->count();
 
         // Financial KPIs
         $overduePayables = 0;
@@ -69,73 +60,46 @@ class ManagementController extends Controller
         $totalOverdueReceivables = 0.0;
 
         if ($canViewFinancial) {
-            if (Schema::hasTable('payables')) {
-                $overduePayables = (int) DB::table('payables')
-                    ->whereIn('status', ['aberto', 'parcial'])
-                    ->whereDate('due_date', '<', $todayStart)
-                    ->count();
-
-                $totalOverduePayables = (float) (DB::table('payables')
-                    ->whereIn('status', ['aberto', 'parcial'])
-                    ->whereDate('due_date', '<', $todayStart)
-                    ->sum(DB::raw('balance')) ?? 0);
-            }
-
-            if (Schema::hasTable('receivables')) {
-                $overdueReceivables = (int) DB::table('receivables')
-                    ->whereIn('status', ['aberto', 'parcial'])
-                    ->whereDate('due_date', '<', $todayStart)
-                    ->count();
-
-                $totalOverdueReceivables = (float) (DB::table('receivables')
-                    ->whereIn('status', ['aberto', 'parcial'])
-                    ->whereDate('due_date', '<', $todayStart)
-                    ->sum(DB::raw('balance')) ?? 0);
-            }
+            [$overduePayables, $totalOverduePayables] = $this->overdueSummary('payables', $todayStart);
+            [$overdueReceivables, $totalOverdueReceivables] = $this->overdueSummary('receivables', $todayStart);
         }
 
         // Sales trend
-        $weeklySales = Schema::hasTable('sales')
-            ? DB::table('sales')
-                ->selectRaw('DATE(created_at) as day, COUNT(*) as qty, SUM(total) as total')
-                ->where('status', '!=', Sale::STATUS_CANCELED)
-                ->where('created_at', '>=', $weekStart)
-                ->groupBy('day')
-                ->orderBy('day')
-                ->get()
-            : collect();
+        $weeklySales = DB::table('sales')
+            ->selectRaw('DATE(created_at) as day, COUNT(*) as qty, SUM(total) as total')
+            ->where('status', '!=', Sale::STATUS_CANCELED)
+            ->where('created_at', '>=', $weekStart)
+            ->groupBy('day')
+            ->orderBy('day')
+            ->get();
 
-        $topProductsMonth = Schema::hasTable('sale_items')
-            ? DB::table('sale_items')
-                ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-                ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
-                ->selectRaw('COALESCE(catalog_items.name, sale_items.item_name) as item_name')
-                ->selectRaw('SUM(sale_items.quantity) as qty')
-                ->where('sales.status', '!=', Sale::STATUS_CANCELED)
-                ->where('sales.created_at', '>=', $monthStart)
-                ->groupBy('catalog_items.name', 'sale_items.item_name')
-                ->orderByDesc('qty')
-                ->limit(3)
-                ->get()
-            : collect();
+        $topProductsMonth = DB::table('sale_items')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
+            ->selectRaw('COALESCE(catalog_items.name, sale_items.item_name) as item_name')
+            ->selectRaw('SUM(sale_items.quantity) as qty')
+            ->where('sales.status', '!=', Sale::STATUS_CANCELED)
+            ->where('sales.created_at', '>=', $monthStart)
+            ->groupBy('catalog_items.name', 'sale_items.item_name')
+            ->orderByDesc('qty')
+            ->limit(3)
+            ->get();
 
-        $recentSales = Schema::hasTable('sales')
-            ? DB::table('sales')
-                ->leftJoin('clients', 'clients.id', '=', 'sales.client_id')
-                ->select('sales.id', 'sales.sale_number', 'sales.total', 'sales.status', 'sales.created_at', 'clients.name as client_name')
-                ->orderByDesc('sales.created_at')
-                ->limit(5)
-                ->get()
-            : collect();
+        $recentSales = DB::table('sales')
+            ->leftJoin('clients', 'clients.id', '=', 'sales.client_id')
+            ->select('sales.id', 'sales.sale_number', 'sales.total', 'sales.status', 'sales.created_at', 'clients.name as client_name')
+            ->orderByDesc('sales.created_at')
+            ->limit(5)
+            ->get();
 
         return view('dashboard.index', [
             'metrics' => [
                 'sales_today' => $salesTodayCount,
                 'revenue_today' => $revenueToday,
-                'open_quotes' => $openQuotes,
-                'overdue_quotes' => $overdueQuotes,
-                'critical_stock' => $criticalStockCount,
-                'out_of_stock' => $outOfStockCount,
+                'open_quotes' => (int) $quoteCounts->open_count,
+                'overdue_quotes' => (int) $quoteCounts->overdue_count,
+                'critical_stock' => (int) $stockCounts->critical_count,
+                'out_of_stock' => (int) $stockCounts->out_count,
                 'pending_purchases' => $pendingPurchaseOrders,
                 'overdue_payables' => $overduePayables,
                 'total_overdue_payables' => $totalOverduePayables,
@@ -147,6 +111,20 @@ class ManagementController extends Controller
             'recent_sales' => $recentSales,
             'can_view_financial' => $canViewFinancial,
         ]);
+    }
+
+    /**
+     * @return array{0: int, 1: float} quantidade e saldo vencidos
+     */
+    private function overdueSummary(string $table, Carbon $today): array
+    {
+        $row = DB::table($table)
+            ->whereIn('status', ['aberto', 'parcial'])
+            ->whereDate('due_date', '<', $today)
+            ->selectRaw('COUNT(*) as overdue_count, COALESCE(SUM(balance), 0) as overdue_balance')
+            ->first();
+
+        return [(int) $row->overdue_count, (float) $row->overdue_balance];
     }
 
     public function reports(Request $request): View
@@ -199,18 +177,6 @@ class ManagementController extends Controller
 
     public function users(): View
     {
-        if (!Schema::hasTable('users')) {
-            return view('users.index', [
-                'users' => collect(),
-                'summary' => [
-                    'total' => 0,
-                    'active' => 0,
-                    'inactive' => 0,
-                    'stale' => 0,
-                ],
-            ]);
-        }
-
         $users = User::query()->orderBy('name')->get();
 
         $staleSince = Carbon::now()->subDays(30);
@@ -234,32 +200,6 @@ class ManagementController extends Controller
     private function buildReportsData(Request $request): array
     {
         $canViewFinancial = (bool) $request->user()?->canViewFinancial();
-
-        if (!Schema::hasTable('sales')) {
-            return [
-                'metrics' => [
-                    'revenue' => 0.0,
-                    'sales_count' => 0,
-                    'conversion_rate' => 0,
-                    'low_stock_count' => 0,
-                    'active_products' => 0,
-                    'out_of_stock_count' => 0,
-                    'categories_count' => 0,
-                ],
-                'top_products' => collect(),
-                'status_summary' => collect(),
-                'categories' => collect(),
-                'report_mode' => $canViewFinancial ? 'management' : 'operational',
-                'can_view_financial' => $canViewFinancial,
-                'filters' => [
-                    'period' => '30d',
-                    'date_from' => null,
-                    'date_to' => null,
-                    'status' => '',
-                    'category_id' => null,
-                ],
-            ];
-        }
 
         $filters = [
             'period' => (string) $request->query('period', '30d'),
@@ -288,9 +228,7 @@ class ManagementController extends Controller
             ->when($filters['status'] !== 'pendente', fn ($query) => $query->confirmed())
             ->sum('total');
 
-        $quoteCount = Schema::hasTable('quotes')
-            ? (int) DB::table('quotes')->whereBetween('created_at', [$startDate, $endDate])->count()
-            : 0;
+        $quoteCount = (int) DB::table('quotes')->whereBetween('created_at', [$startDate, $endDate])->count();
 
         $convertedQuoteCount = (clone $salesQuery)->whereNotNull('quote_id')->count();
 
@@ -298,21 +236,13 @@ class ManagementController extends Controller
             ? (int) round(($convertedQuoteCount / $quoteCount) * 100)
             : 0;
 
-        $lowStockCount = Schema::hasTable('catalog_items')
-            ? (int) CatalogItem::query()->whereColumn('stock', '<=', 'stock_minimum')->count()
-            : 0;
+        $lowStockCount = (int) CatalogItem::query()->whereColumn('stock', '<=', 'stock_minimum')->count();
 
-        $activeProducts = Schema::hasTable('catalog_items')
-            ? (int) CatalogItem::query()->where('is_active', true)->count()
-            : 0;
+        $activeProducts = (int) CatalogItem::query()->where('is_active', true)->count();
 
-        $outOfStockCount = Schema::hasTable('catalog_items')
-            ? (int) CatalogItem::query()->where('stock', '<=', 0)->count()
-            : 0;
+        $outOfStockCount = (int) CatalogItem::query()->where('stock', '<=', 0)->count();
 
-        $categoriesCount = Schema::hasTable('categories')
-            ? (int) Category::query()->where('active', true)->count()
-            : 0;
+        $categoriesCount = (int) Category::query()->where('active', true)->count();
 
         $topProducts = $canViewFinancial
             ? $this->topProducts($startDate, $endDate, $filters['status'], $filters['category_id'])
@@ -362,10 +292,6 @@ class ManagementController extends Controller
 
     private function topProducts(Carbon $startDate, Carbon $endDate, string $status = '', ?int $categoryId = null): Collection
     {
-        if (!Schema::hasTable('sale_items')) {
-            return collect();
-        }
-
         return DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
@@ -399,10 +325,6 @@ class ManagementController extends Controller
 
     private function criticalStockProducts(?int $categoryId = null): Collection
     {
-        if (!Schema::hasTable('catalog_items')) {
-            return collect();
-        }
-
         return CatalogItem::query()
             ->select('catalog_items.id', 'catalog_items.name', 'catalog_items.stock', 'catalog_items.stock_minimum')
             ->when(is_int($categoryId), fn ($query) => $query->where('category_id', $categoryId))

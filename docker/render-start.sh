@@ -16,6 +16,10 @@ php artisan storage:link --force
 echo "[start] Atualizando orcamentos vencidos..."
 php artisan quotes:expire
 
+# Feito aqui, e nao no build, porque as variaveis de ambiente so existem em execucao.
+echo "[start] Gerando caches de configuracao, rotas e telas..."
+php artisan optimize
+
 # O agendador roda junto com o site, sem precisar de um servico extra.
 php artisan schedule:work &
 

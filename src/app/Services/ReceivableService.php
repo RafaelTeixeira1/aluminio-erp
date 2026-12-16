@@ -18,7 +18,7 @@ class ReceivableService
     {
     }
 
-    public function createFromSale(Sale $sale, ?int $userId): Receivable
+    public function createFromSale(Sale $sale, ?int $userId, ?Carbon $dueDate = null): Receivable
     {
         $existing = Receivable::query()
             ->where('sale_id', $sale->id)
@@ -42,7 +42,7 @@ class ReceivableService
             'amount_total' => $total,
             'amount_paid' => 0,
             'balance' => $total,
-            'due_date' => now()->toDateString(),
+            'due_date' => ($dueDate ?? now())->toDateString(),
             'settled_at' => null,
             'notes' => 'Gerado automaticamente na confirmacao da venda '.$sale->display_number,
         ]);

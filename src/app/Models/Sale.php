@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentMethod;
 use App\Models\Concerns\HasDisplayNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -27,6 +28,8 @@ class Sale extends Model
         'subtotal',
         'discount',
         'total',
+        'payment_method',
+        'payment_installments',
         'confirmed_at',
         'cancelled_at',
         'cancellation_reason',
@@ -38,6 +41,8 @@ class Sale extends Model
             'subtotal' => 'decimal:2',
             'discount' => 'decimal:2',
             'total' => 'decimal:2',
+            'payment_method' => PaymentMethod::class,
+            'payment_installments' => 'integer',
             'confirmed_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
@@ -46,6 +51,18 @@ class Sale extends Model
     protected function documentNumberColumn(): string
     {
         return 'sale_number';
+    }
+
+    /**
+     * Ex.: "Pix", "Cartão de crédito em 3x". Vendas antigas nao tem a informacao.
+     */
+    public function getPaymentLabelAttribute(): ?string
+    {
+        if ($this->payment_method === null) {
+            return null;
+        }
+
+        return $this->payment_method->label().($this->payment_installments > 1 ? " em {$this->payment_installments}x" : '');
     }
 
     /**

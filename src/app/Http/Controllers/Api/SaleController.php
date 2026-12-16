@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ConfirmSaleRequest;
 use App\Models\Sale;
 use App\Services\SaleFacade;
 use App\Services\SaleService;
@@ -105,11 +106,11 @@ class SaleController extends Controller
         return response()->json($payload);
     }
 
-    public function confirm(Request $request, Sale $venda): JsonResponse
+    public function confirm(ConfirmSaleRequest $request, Sale $venda): JsonResponse
     {
         $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         try {
-            $sale = $this->saleFacade->confirmarVenda($venda, $request->user()?->id);
+            $sale = $this->saleFacade->confirmarVenda($venda, $request->user()?->id, $request->financialOptions());
         } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

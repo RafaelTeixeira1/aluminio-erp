@@ -11,8 +11,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -22,22 +20,6 @@ class CashFlowController extends Controller
     {
         $filters = $this->extractFilters($request);
 
-        if (!Schema::hasTable('cash_entries')) {
-            return view('financial.cashflow', [
-                'entries' => new LengthAwarePaginator([], 0, 30),
-                'summary' => [
-                    'inflow' => 0,
-                    'outflow' => 0,
-                    'net' => 0,
-                    'receivables_open' => 0,
-                    'payables_open' => 0,
-                    'projected_net' => 0,
-                ],
-                'filters' => $filters,
-                'setupRequired' => true,
-            ]);
-        }
-
         $entries = $this->entryQuery($filters)
             ->paginate(30)
             ->withQueryString();
@@ -46,13 +28,9 @@ class CashFlowController extends Controller
         $inflow = (float) (clone $summaryQuery)->where('type', 'entrada')->sum('amount');
         $outflow = (float) (clone $summaryQuery)->where('type', 'saida')->sum('amount');
 
-        $receivablesOpen = Schema::hasTable('receivables')
-            ? (float) (Receivable::query()->whereIn('status', ['aberto', 'parcial'])->sum('balance') ?? 0)
-            : 0;
+        $receivablesOpen = (float) (Receivable::query()->whereIn('status', ['aberto', 'parcial'])->sum('balance') ?? 0);
 
-        $payablesOpen = Schema::hasTable('payables')
-            ? (float) (Payable::query()->whereIn('status', ['aberto', 'parcial'])->sum('balance') ?? 0)
-            : 0;
+        $payablesOpen = (float) (Payable::query()->whereIn('status', ['aberto', 'parcial'])->sum('balance') ?? 0);
 
         $summary = [
             'inflow' => $inflow,
@@ -73,10 +51,6 @@ class CashFlowController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse|RedirectResponse
     {
-        if (!Schema::hasTable('cash_entries')) {
-            return back()->withErrors(['cashflow' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $filename = 'fluxo-de-caixa-'.now()->format('Ymd-His').'.csv';
 
@@ -115,10 +89,6 @@ class CashFlowController extends Controller
 
     public function exportPdf(Request $request): Response|RedirectResponse
     {
-        if (!Schema::hasTable('cash_entries')) {
-            return back()->withErrors(['cashflow' => 'Modulo financeiro ainda nao inicializado. Execute as migracoes.']);
-        }
-
         $filters = $this->extractFilters($request);
         $entries = $this->entryQuery($filters)->get();
 

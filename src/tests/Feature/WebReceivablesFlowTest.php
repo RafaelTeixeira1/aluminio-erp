@@ -44,7 +44,7 @@ class WebReceivablesFlowTest extends TestCase
         ]);
 
         $this->actingAs($admin)
-            ->post(route('sales.confirm', $sale))
+            ->post(route('sales.confirm', $sale), ['payment_method' => 'pix'])
             ->assertRedirect(route('sales.index'))
             ->assertSessionHas('success', 'Venda confirmada com sucesso!');
 
@@ -280,6 +280,7 @@ class WebReceivablesFlowTest extends TestCase
 
         $this->actingAs($vendedor)
             ->post(route('sales.confirm', $sale), [
+                'payment_method' => 'boleto',
                 'installments' => 3,
                 'first_due_date' => $firstDueDate,
                 'interval_days' => 30,
