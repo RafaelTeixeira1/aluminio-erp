@@ -24,8 +24,11 @@ services:
         value: warning
       - key: DB_CONNECTION
         value: mysql
+      # TiDB Cloud: porta 4000 e conexao segura obrigatoria.
       - key: DB_PORT
-        value: "3306"
+        value: "4000"
+      - key: MYSQL_ATTR_SSL_CA
+        value: /etc/ssl/certs/ca-certificates.crt
       - key: CACHE_STORE
         value: database
       - key: SESSION_DRIVER

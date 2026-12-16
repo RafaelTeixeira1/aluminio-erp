@@ -68,7 +68,8 @@ Ja definidos no blueprint (nao sensiveis):
 - `APP_ENV=production`
 - `APP_DEBUG=false`
 - `DB_CONNECTION=mysql`
-- `DB_PORT=3306`
+- `DB_PORT=4000` (TiDB Cloud)
+- `MYSQL_ATTR_SSL_CA=/etc/ssl/certs/ca-certificates.crt`
 - `CACHE_STORE=database`
 - `SESSION_DRIVER=database`
 - `QUEUE_CONNECTION=database`
