@@ -9,6 +9,7 @@
         'id' => $product->id,
         'name' => $product->name,
         'item_type' => $product->item_type,
+        'sale_unit' => $product->sale_unit,
         'price' => (float) $product->price,
         'stock' => (float) $product->stock,
         'stock_minimum' => (float) $product->stock_minimum,
@@ -23,6 +24,8 @@
                 'item_type' => $item->item_type,
                 'quantity' => (float) $item->quantity,
                 'unit_price' => (float) $item->unit_price,
+                'width_mm' => $item->metadata['width_mm'] ?? '',
+                'height_mm' => $item->metadata['height_mm'] ?? '',
             ])->values()->all()
             : [
                 ['catalog_item_id' => '', 'item_name' => '', 'item_type' => 'produto', 'quantity' => '', 'unit_price' => ''],
@@ -38,7 +41,7 @@
     <div class="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-bold text-gray-900">{{ $sale ? 'Editar Itens da Venda #' . $sale->id : 'Nova Venda' }}</h1>
+                <h1 class="text-2xl font-bold text-gray-900">{{ $sale ? 'Editar Itens da Venda ' . $sale->display_number : 'Nova Venda' }}</h1>
                 <p class="text-sm text-gray-600 mt-1">Fluxo guiado para montar a venda com cálculo automático e validação antes de salvar.</p>
             </div>
             <div class="flex items-center gap-2 text-xs font-semibold">
@@ -185,6 +188,16 @@
                 </div>
             </div>
         </div>
+        <div data-measures class="hidden mt-2 grid-cols-2 gap-2 md:w-1/2">
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Largura (mm)</label>
+                <input data-field="width_mm" type="number" min="0" step="0.01" class="w-full px-2 py-2 border border-gray-300 rounded text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Altura (mm)</label>
+                <input data-field="height_mm" type="number" min="0" step="0.01" class="w-full px-2 py-2 border border-gray-300 rounded text-sm">
+            </div>
+        </div>
         <div class="mt-2 flex flex-col md:flex-row md:items-center md:justify-between gap-2 text-xs">
             <div class="flex items-center gap-2">
                 <span data-field="status" class="font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">Incompleto</span>
@@ -239,19 +252,29 @@ function getRowData(row) {
     const unitPrice = parseFloat(row.querySelector('[data-field="unit_price"]').value || '0');
     const catalogItemId = row.querySelector('[data-field="catalog_item_id"]').value;
     const itemName = row.querySelector('[data-field="item_name"]').value.trim();
-    const valid = quantity > 0 && (catalogItemId !== '' || itemName !== '');
     const selectedProduct = findProductById(catalogItemId);
+    const saleUnit = selectedProduct?.sale_unit || 'unidade';
+    const widthMm = parseFloat(row.querySelector('[data-field="width_mm"]').value || '0');
+    const heightMm = parseFloat(row.querySelector('[data-field="height_mm"]').value || '0');
+
+    // Mesma regra do servidor (Factory Method): vidro por m2, perfil por barra inteira.
+    const areaM2 = saleUnit === 'm2' ? (widthMm * heightMm) / 1000000 : 1;
+    const lineTotal = quantity * areaM2 * unitPrice;
+    const measuresOk = saleUnit === 'm2' ? areaM2 > 0 : (saleUnit !== 'barra' || Number.isInteger(quantity));
+    const valid = quantity > 0 && (catalogItemId !== '' || itemName !== '') && measuresOk;
     const stockAlert = selectedProduct && quantity > 0 && quantity > Number(selectedProduct.stock || 0);
 
-    return { quantity, unitPrice, catalogItemId, itemName, valid, selectedProduct, stockAlert };
+    return { quantity, unitPrice, catalogItemId, itemName, valid, selectedProduct, stockAlert, saleUnit, lineTotal };
 }
 
 function updateRowVisualStatus(row) {
     const data = getRowData(row);
     const statusTag = row.querySelector('[data-field="status"]');
     const stockWarningTag = row.querySelector('[data-field="stock_warning"]');
-    const lineTotal = data.quantity * data.unitPrice;
-    row.querySelector('[data-field="line_total"]').textContent = formatMoney(lineTotal);
+    const measures = row.querySelector('[data-measures]');
+    measures.classList.toggle('hidden', data.saleUnit !== 'm2');
+    measures.classList.toggle('grid', data.saleUnit === 'm2');
+    row.querySelector('[data-field="line_total"]').textContent = formatMoney(data.lineTotal);
 
     if (data.stockAlert) {
         stockWarningTag.textContent = `Estoque atual: ${Number(data.selectedProduct.stock || 0).toFixed(3)}`;
@@ -292,7 +315,7 @@ function updateSummary() {
         const data = getRowData(row);
         if (data.valid) {
             validItems += 1;
-            subtotal += data.quantity * data.unitPrice;
+            subtotal += data.lineTotal;
         }
         if (data.stockAlert) {
             stockAlerts += 1;
@@ -356,6 +379,8 @@ function bindRowEvents(row) {
             item_type: row.querySelector('[data-field="item_type"]').value,
             quantity: row.querySelector('[data-field="quantity"]').value,
             unit_price: row.querySelector('[data-field="unit_price"]').value,
+            width_mm: row.querySelector('[data-field="width_mm"]').value,
+            height_mm: row.querySelector('[data-field="height_mm"]').value,
         });
     });
 
@@ -399,7 +424,7 @@ function reindexRows() {
     rows.forEach((row, index) => {
         row.querySelectorAll('[data-field]').forEach((field) => {
             const key = field.getAttribute('data-field');
-            if (['catalog_item_id', 'item_type', 'item_name', 'quantity', 'unit_price'].includes(key)) {
+            if (['catalog_item_id', 'item_type', 'item_name', 'quantity', 'unit_price', 'width_mm', 'height_mm'].includes(key)) {
                 field.setAttribute('name', `items[${index}][${key}]`);
             }
         });
@@ -416,6 +441,8 @@ function addRow(item = {}) {
     row.querySelector('[data-field="item_name"]').value = item.item_name || '';
     row.querySelector('[data-field="quantity"]').value = item.quantity ?? '';
     row.querySelector('[data-field="unit_price"]').value = item.unit_price ?? '';
+    row.querySelector('[data-field="width_mm"]').value = item.width_mm ?? '';
+    row.querySelector('[data-field="height_mm"]').value = item.height_mm ?? '';
 
     itemsContainer.appendChild(row);
     bindRowEvents(row);
@@ -447,6 +474,19 @@ addItemBtn.addEventListener('click', () => addRow());
 discountField?.addEventListener('input', updateSummary);
 
 saleForm.addEventListener('submit', (event) => {
+    const missingMeasures = Array.from(itemsContainer.querySelectorAll('.item-row')).find((row) => {
+        const data = getRowData(row);
+        return !data.valid && data.quantity > 0 && (data.catalogItemId !== '' || data.itemName !== '');
+    });
+
+    if (missingMeasures) {
+        event.preventDefault();
+        summaryHint.textContent = 'Informe as medidas do vidro e a quantidade de barras inteiras dos perfis.';
+        summaryHint.classList.remove('hidden');
+        missingMeasures.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+    }
+
     const validCount = disableInvalidRowsBeforeSubmit();
 
     if (validCount <= 0) {

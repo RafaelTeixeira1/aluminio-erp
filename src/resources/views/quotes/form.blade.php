@@ -19,7 +19,7 @@
 
     @if($errors->any())
         <div class="mb-6 rounded-lg border border-red-200 bg-red-50 p-4">
-            <h2 class="text-sm font-semibold text-red-800 mb-2">Existem campos obrigatórios pendentes</h2>
+            <h2 class="text-sm font-semibold text-red-800 mb-2">Não foi possível salvar</h2>
             <ul class="text-xs text-red-700 list-disc pl-5 space-y-1">
                 @foreach($errors->all() as $error)
                     <li>{{ $error }}</li>
@@ -69,7 +69,12 @@
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
                 <select name="status" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
-                    @foreach(['aberto','aprovado','cancelado','expirado'] as $status)
+                    @php
+                        $statusOptions = $quote
+                            ? [$quote->status, ...$quote->state()->availableTransitions()]
+                            : ['aberto', 'aprovado'];
+                    @endphp
+                    @foreach($statusOptions as $status)
                         <option value="{{ $status }}" {{ old('status', $quote->status ?? 'aberto') === $status ? 'selected' : '' }}>{{ ucfirst($status) }}</option>
                     @endforeach
                 </select>
@@ -97,6 +102,12 @@
                 <input type="number" step="0.01" min="0" name="discount" value="{{ old('discount', $quote->discount ?? 0) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg js-discount" placeholder="0,00">
             </div>
             </div>
+            @if($quote)
+                <label class="mt-4 flex items-start gap-2 text-sm text-gray-700">
+                    <input type="checkbox" name="refresh_prices" value="1" class="mt-1" {{ old('refresh_prices') ? 'checked' : '' }}>
+                    <span>Atualizar os itens para o preço atual do catálogo. Sem marcar, os preços já combinados são mantidos.</span>
+                </label>
+            @endif
         </div>
 
         <div class="rounded-lg border border-gray-200 p-4">

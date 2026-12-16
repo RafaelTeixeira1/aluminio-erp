@@ -39,7 +39,7 @@ class SaleFacade
 
             $this->quoteService->assertCanConvert($quote);
 
-            if (Sale::query()->where('quote_id', $quote->id)->exists()) {
+            if (Sale::query()->notCanceled()->where('quote_id', $quote->id)->exists()) {
                 throw new DomainException('Este orcamento ja foi convertido em venda.');
             }
 
@@ -69,12 +69,12 @@ class SaleFacade
      */
     public function confirmarVenda(Sale $sale, ?int $userId, array $financialOptions = []): Sale
     {
-        $this->saleService->assertEditable($sale);
-
         return DB::transaction(function () use ($sale, $userId, $financialOptions): Sale {
-            $sale->loadMissing('items.catalogItem');
+            $sale = $this->saleService->lockEditable($sale);
+            $sale->load('items.catalogItem');
 
-            foreach ($sale->items as $item) {
+            // Ordem fixa de produtos evita deadlock entre vendas simultaneas.
+            foreach ($sale->items->sortBy('catalog_item_id') as $item) {
                 if ($item->catalog_item_id === null) {
                     continue;
                 }
@@ -132,11 +132,12 @@ class SaleFacade
 
     /**
      * Cancela a venda. Se ela ja estava confirmada, estorna o estoque e cancela
-     * as contas a receber. Vendas com recebimento registrado nao podem ser canceladas.
+     * as contas a receber. Com recebimento registrado, exige a confirmacao de que o
+     * valor foi devolvido ao cliente. O orcamento de origem volta para aprovado.
      */
-    public function cancelarVenda(Sale $sale, ?int $userId, ?string $motivo = null): Sale
+    public function cancelarVenda(Sale $sale, ?int $userId, ?string $motivo = null, bool $devolucaoConfirmada = false): Sale
     {
-        return DB::transaction(function () use ($sale, $userId, $motivo): Sale {
+        return DB::transaction(function () use ($sale, $userId, $motivo, $devolucaoConfirmada): Sale {
             $sale = Sale::query()->whereKey($sale->id)->lockForUpdate()->firstOrFail();
 
             if ($sale->status === 'cancelada') {
@@ -144,12 +145,14 @@ class SaleFacade
             }
 
             $wasConfirmed = $sale->status === 'confirmada';
+            $refunded = 0.0;
 
             if ($wasConfirmed) {
-                $this->receivableService->cancelForSale($sale, $userId);
+                $refunded = $this->receivableService->cancelForSale($sale, $userId, $devolucaoConfirmada);
 
-                $sale->load('items.catalogItem');
-                foreach ($sale->items as $item) {
+                // Produto removido do catalogo tambem precisa receber o estoque de volta.
+                $sale->load(['items.catalogItem' => fn ($query) => $query->withTrashed()]);
+                foreach ($sale->items->sortBy('catalog_item_id') as $item) {
                     if ($item->catalogItem === null) {
                         continue;
                     }
@@ -169,6 +172,13 @@ class SaleFacade
                 'cancellation_reason' => $motivo !== null && trim($motivo) !== '' ? trim($motivo) : null,
             ]);
 
+            $quote = $sale->quote_id !== null
+                ? Quote::query()->whereKey($sale->quote_id)->lockForUpdate()->first()
+                : null;
+            if ($quote !== null && $quote->status === 'convertido') {
+                $this->quoteService->releaseFromSale($quote);
+            }
+
             $this->auditLogService->record(
                 action: 'sale.cancelled',
                 userId: $userId,
@@ -177,6 +187,7 @@ class SaleFacade
                 payload: [
                     'was_confirmed' => $wasConfirmed,
                     'total' => (float) $sale->total,
+                    'refunded' => $refunded,
                     'reason' => $motivo,
                 ],
             );

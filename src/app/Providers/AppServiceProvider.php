@@ -35,9 +35,12 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('api-login', function (Request $request) {
-            $key = strtolower((string) $request->input('email', '')).'|'.$request->ip();
+            $email = strtolower((string) $request->input('email', ''));
 
-            return Limit::perMinute(10)->by($key);
+            return [
+                Limit::perMinute(10)->by($email.'|'.$request->ip()),
+                Limit::perMinute(20)->by('email:'.$email),
+            ];
         });
     }
 }

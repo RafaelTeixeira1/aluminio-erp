@@ -68,7 +68,7 @@ class ClientController extends Controller
 
     public function history(Client $cliente): JsonResponse
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
         $cliente->load([
             'quotes' => fn ($q) => $q->latest()->limit(30),
             'sales' => fn ($q) => $q->latest()->limit(30),

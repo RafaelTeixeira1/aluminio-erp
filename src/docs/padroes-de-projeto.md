@@ -15,6 +15,8 @@ Cada tipo de produto é vendido de uma forma diferente. O campo `sale_unit` do p
 - Creator: `app/Services/QuoteItems/QuoteItemCreator.php` (`montarItem()` chama o método fábrica `criarItem()`, valida e calcula).
 - Produtos: `app/Models/QuoteItem.php` e as subclasses em `app/Models/QuoteItems/`.
 - Escolha do criador: `QuoteItemCreatorResolver`. Produtos sem `sale_unit` continuam como `unidade`, então o comportamento antigo não muda.
+- `montarItem()` aceita o preço já combinado com o cliente; sem ele, usa o preço do catálogo.
+- `SaleService::replaceItems()` usa os mesmos criadores, então editar uma venda calcula vidro e perfil pela mesma regra do orçamento.
 
 ## State: situação do orçamento
 
@@ -24,9 +26,12 @@ O status do orçamento continua gravado em `quotes.status`, mas as regras de cad
 |---|---|---|---|
 | `aberto` | sim | sim, dentro da validade | aprovado, cancelado, expirado |
 | `aprovado` | sim | sim, dentro da validade | aberto, cancelado, expirado |
-| `convertido`, `cancelado`, `expirado` | não | não | nenhuma |
+| `convertido` | não | não | volta a `aprovado` somente se a venda for cancelada |
+| `cancelado`, `expirado` | não | não | nenhuma (duplique para fazer uma nova proposta) |
 
 - `Quote::state()` devolve o estado atual, `Quote::transitionTo()` aplica uma mudança de status e `Quote::changeState()` é chamado pelos estados.
+- Aprovar ou converter exige que o orçamento esteja dentro da validade.
+- `canBeEdited()`, `canBeConverted()` e `canBeDeleted()` consultam o estado para as telas mostrarem só o que é permitido.
 - O status `convertido` só é definido pela conversão em venda, nunca diretamente pelo formulário ou pela API.
 - Operações recusadas lançam `InvalidQuoteTransition` (uma `DomainException`), que os controladores devolvem como erro 422 ou mensagem na tela.
 
@@ -36,12 +41,12 @@ O status do orçamento continua gravado em `quotes.status`, mas as regras de cad
 
 - `converterOrcamentoEmVenda()`: valida o orçamento (State), cria a venda pendente, marca o orçamento como convertido e registra a auditoria;
 - `confirmarVenda()`: baixa o estoque, gera as contas a receber (com parcelamento) e registra a auditoria;
-- `cancelarVenda()`: se a venda estava confirmada, estorna o estoque e cancela as contas a receber; vendas com recebimento registrado não podem ser canceladas.
+- `cancelarVenda()`: se a venda estava confirmada, estorna o estoque e cancela as contas a receber; com recebimento registrado, só continua se a devolução ao cliente for confirmada, e a saída é lançada no caixa. O orçamento de origem volta para aprovado.
 
-Cada operação roda em uma única transação. Os serviços do subsistema (`QuoteService`, `SaleService`, `StockService`, `ReceivableService`, `AuditLogService`) continuam podendo ser usados diretamente quando necessário.
+Cada operação roda em uma única transação e trava os registros que vai alterar, para que duas requisições simultâneas não confirmem, convertam ou cancelem duas vezes. Os serviços do subsistema (`QuoteService`, `SaleService`, `StockService`, `ReceivableService`, `AuditLogService`) continuam podendo ser usados diretamente quando necessário.
 
 Novas rotas: `POST /vendas/{sale}/cancelar` (web) e `POST /api/vendas/{venda}/cancelar` (API), ambas apenas para o perfil `admin`.
 
 ## Testes
 
-`tests/Feature/DesignPatternsTest.php` cobre os três padrões.
+`tests/Feature/DesignPatternsTest.php` cobre os três padrões. `tests/Feature/MoneyAndStockSafetyTest.php` cobre travas, preço combinado e cancelamento.

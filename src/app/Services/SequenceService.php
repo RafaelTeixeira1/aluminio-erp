@@ -72,6 +72,26 @@ class SequenceService
             // Gera o número
             $generatedNumber = $sequence->generateNext();
 
+            // Depois de um reset o numero pode ja ter sido usado; pula ate achar um livre.
+            $isTaken = fn (string $number): bool => DocumentSequenceLog::query()
+                ->where('document_sequence_id', $sequence->id)
+                ->where('generated_number', $number)
+                ->exists();
+
+            if ($isTaken($generatedNumber)) {
+                $used = DocumentSequenceLog::query()
+                    ->where('document_sequence_id', $sequence->id)
+                    ->pluck('generated_number')
+                    ->flip();
+
+                while ($used->has($generatedNumber)) {
+                    $generatedNumber = $sequence->formatNumber($sequence->next_number);
+                    $sequence->next_number++;
+                }
+
+                $sequence->save();
+            }
+
             // Log da geração
             DocumentSequenceLog::create([
                 'document_sequence_id' => $sequence->id,

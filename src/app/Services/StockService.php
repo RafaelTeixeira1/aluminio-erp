@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CatalogItem;
 use App\Models\StockMovement;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 
 class StockService
 {
@@ -52,9 +53,13 @@ class StockService
         ?int $userId,
         ?string $notes = null,
     ): StockMovement {
-        $delta = $newStock - (float) $item->stock;
+        // O saldo precisa ser lido com a linha travada, senao o ajuste parte de um valor antigo.
+        return DB::transaction(function () use ($item, $newStock, $userId, $notes): StockMovement {
+            $locked = $this->lockItem($item);
+            $delta = $newStock - (float) $locked->stock;
 
-        return $this->applyDelta($item, $delta, 'ajuste', $userId, $notes, 'manual', null);
+            return $this->applyDelta($item, $delta, 'ajuste', $userId, $notes, 'manual', null);
+        });
     }
 
     private function applyDelta(
@@ -66,29 +71,36 @@ class StockService
         ?string $originType,
         ?int $originId,
     ): StockMovement {
-        $item->refresh();
+        return DB::transaction(function () use ($item, $delta, $movementType, $userId, $notes, $originType, $originId): StockMovement {
+            $locked = $this->lockItem($item);
 
-        $stockBefore = (float) $item->stock;
-        $stockAfter = $stockBefore + $delta;
+            $stockBefore = (float) $locked->stock;
+            $stockAfter = round($stockBefore + $delta, 3);
 
-        if ($stockAfter < 0) {
-            throw new DomainException('Estoque insuficiente. Operacao cancelada.');
-        }
+            if ($stockAfter < 0) {
+                throw new DomainException('Estoque insuficiente. Operacao cancelada.');
+            }
 
-        $item->stock = $stockAfter;
-        $item->save();
+            $locked->update(['stock' => $stockAfter]);
+            $item->refresh();
 
-        return StockMovement::create([
-            'catalog_item_id' => $item->id,
-            'user_id' => $userId,
-            'movement_type' => $movementType,
-            'origin_type' => $originType,
-            'origin_id' => $originId,
-            'quantity' => abs($delta),
-            'stock_before' => $stockBefore,
-            'stock_after' => $stockAfter,
-            'notes' => $notes,
-            'created_at' => now(),
-        ]);
+            return StockMovement::create([
+                'catalog_item_id' => $locked->id,
+                'user_id' => $userId,
+                'movement_type' => $movementType,
+                'origin_type' => $originType,
+                'origin_id' => $originId,
+                'quantity' => abs($delta),
+                'stock_before' => $stockBefore,
+                'stock_after' => $stockAfter,
+                'notes' => $notes,
+                'created_at' => now(),
+            ]);
+        });
+    }
+
+    private function lockItem(CatalogItem $item): CatalogItem
+    {
+        return CatalogItem::withTrashed()->whereKey($item->getKey())->lockForUpdate()->firstOrFail();
     }
 }

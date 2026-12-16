@@ -17,8 +17,11 @@ class OperationsBackupService
         'clients',
         'categories',
         'catalog_items',
+        'catalog_item_images',
         'quotes',
         'quote_items',
+        'piece_designs',
+        'design_sketches',
         'sales',
         'sale_items',
         'receivables',
@@ -27,11 +30,13 @@ class OperationsBackupService
         'suppliers',
         'purchase_orders',
         'purchase_order_items',
+        'purchase_receipts',
         'stock_movements',
         'app_settings',
         'document_sequences',
         'document_sequence_logs',
         'audit_logs',
+        'user_notifications',
     ];
 
     /**
@@ -100,9 +105,10 @@ class OperationsBackupService
 
         $tables = $decoded['tables'];
 
+        // No SQLite o PRAGMA e ignorado dentro de transacao, por isso vem antes.
+        $this->disableForeignKeyChecks();
         DB::beginTransaction();
         try {
-            $this->disableForeignKeyChecks();
 
             foreach ($tables as $table => $rows) {
                 if (!is_string($table) || !Schema::hasTable($table)) {
@@ -118,8 +124,8 @@ class OperationsBackupService
                 }
             }
 
-            $this->enableForeignKeyChecks();
             DB::commit();
+            $this->enableForeignKeyChecks();
         } catch (\Throwable $e) {
             DB::rollBack();
             $this->enableForeignKeyChecks();

@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CatalogItem;
 use App\Models\Sale;
+use App\Services\FinancialReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +16,10 @@ use Illuminate\Http\Response;
 
 class ReportController extends Controller
 {
+    public function __construct(private readonly FinancialReportService $financialReport)
+    {
+    }
+
     public function salesByPeriod(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -25,6 +31,7 @@ class ReportController extends Controller
         ]);
 
         $salesQuery = Sale::query()
+            ->confirmed()
             ->whereBetween('created_at', [$data['start_date'].' 00:00:00', $data['end_date'].' 23:59:59'])
             ->with(['client:id,name']);
 
@@ -58,11 +65,12 @@ class ReportController extends Controller
         $query = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
+            ->where('sales.status', Sale::STATUS_CONFIRMED)
             ->selectRaw('sale_items.catalog_item_id')
             ->selectRaw('COALESCE(catalog_items.name, sale_items.item_name) as item_name')
             ->selectRaw('SUM(sale_items.quantity) as total_quantity')
             ->selectRaw('SUM(sale_items.line_total) as total_value')
-            ->groupBy('sale_items.catalog_item_id', 'item_name')
+            ->groupByRaw('sale_items.catalog_item_id, COALESCE(catalog_items.name, sale_items.item_name)')
             ->orderByDesc('total_quantity')
             ->limit($limit);
 
@@ -96,7 +104,7 @@ class ReportController extends Controller
 
     public function lowStockProducts(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'item_type' => ['nullable', 'in:produto,acessorio'],
@@ -142,6 +150,7 @@ class ReportController extends Controller
         ]);
 
         $baseQuery = Sale::query()
+            ->confirmed()
             ->whereBetween('created_at', [$data['start_date'].' 00:00:00', $data['end_date'].' 23:59:59']);
 
         $this->applyCommonSaleFilters($baseQuery, $data);
@@ -184,6 +193,7 @@ class ReportController extends Controller
         ]);
 
         $baseQuery = Sale::query()
+            ->confirmed()
             ->whereBetween('created_at', [$data['start_date'].' 00:00:00', $data['end_date'].' 23:59:59']);
 
         $this->applyCommonSaleFilters($baseQuery, $data);
@@ -256,47 +266,36 @@ class ReportController extends Controller
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
         ]);
 
-        $sales = Sale::query()
-            ->whereBetween('created_at', [$data['start_date'].' 00:00:00', $data['end_date'].' 23:59:59'])
-            ->get();
-
-        $grossRevenue = (float) $sales->sum('total');
-        $totalDiscount = (float) $sales->sum('discount');
-        $netRevenue = $grossRevenue - $totalDiscount;
-
-        // Estimativa simplificada de COGS: 60% da receita
-        $estimatedCogs = $netRevenue * 0.60;
-        $grossProfit = $netRevenue - $estimatedCogs;
-        $grossMargin = $netRevenue > 0 ? ($grossProfit / $netRevenue) * 100 : 0;
-
-        // Custos operacionais (simplificado)
-        $estimatedOperatingExpenses = $netRevenue * 0.20;
-        $operatingProfit = $grossProfit - $estimatedOperatingExpenses;
-        $operatingMargin = $netRevenue > 0 ? ($operatingProfit / $netRevenue) * 100 : 0;
-
-        $netMargin = $netRevenue > 0 ? ($operatingProfit / $netRevenue) * 100 : 0;
+        $result = $this->financialReport->result(
+            Carbon::parse($data['start_date'])->startOfDay(),
+            Carbon::parse($data['end_date'])->endOfDay(),
+        );
 
         return response()->json([
             'period' => $data,
             'revenue' => [
-                'gross' => $grossRevenue,
-                'discount' => $totalDiscount,
-                'net' => $netRevenue,
+                'gross' => $result['gross'],
+                'discount' => $result['discount'],
+                'net' => $result['net'],
             ],
             'costs' => [
-                'cogs_estimated' => $estimatedCogs,
-                'gross_profit' => $grossProfit,
-                'gross_margin_pct' => round($grossMargin, 2),
+                'cogs_estimated' => $result['cogs'],
+                'cost_coverage_pct' => $result['cost_coverage_pct'],
+                'gross_profit' => $result['gross_profit'],
+                'gross_margin_pct' => $result['gross_margin_pct'],
             ],
             'expenses' => [
-                'operating_estimated' => $estimatedOperatingExpenses,
-                'operating_profit' => $operatingProfit,
-                'operating_margin_pct' => round($operatingMargin, 2),
+                'operating' => $result['operating_expenses'],
+                'operating_profit' => $result['operating_profit'],
+                'operating_margin_pct' => $result['operating_margin_pct'],
             ],
             'profit' => [
-                'net' => $operatingProfit,
-                'net_margin_pct' => round($netMargin, 2),
+                'net' => $result['operating_profit'],
+                'net_margin_pct' => $result['operating_margin_pct'],
             ],
+            'warning' => $result['net'] > 0 && $result['cost_coverage_pct'] < 100
+                ? 'Parte dos itens vendidos nao tem custo de compra registrado; o lucro real e menor que o mostrado.'
+                : null,
         ]);
     }
 
@@ -307,23 +306,10 @@ class ReportController extends Controller
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
         ]);
 
-        $margins = DB::table('sale_items')
-            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->leftJoin('catalog_items', 'catalog_items.id', '=', 'sale_items.catalog_item_id')
-            ->leftJoin('categories', 'categories.id', '=', 'catalog_items.category_id')
-            ->whereBetween('sales.created_at', [$data['start_date'].' 00:00:00', $data['end_date'].' 23:59:59'])
-            ->selectRaw('COALESCE(categories.name, "sem categoria") as category')
-            ->selectRaw('COUNT(*) as item_count')
-            ->selectRaw('SUM(sale_items.quantity) as total_quantity')
-            ->selectRaw('SUM(sale_items.line_total) as total_revenue')
-            ->selectRaw('SUM(sale_items.line_total) * 0.60 as estimated_cost')
-            ->selectRaw('SUM(sale_items.line_total) * 0.40 as estimated_margin')
-            ->selectRaw('(SUM(sale_items.line_total) * 0.40 / SUM(sale_items.line_total)) * 100 as margin_pct')
-            ->groupBy('category')
-            ->orderByDesc('total_revenue')
-            ->get();
-
-        return response()->json($margins);
+        return response()->json($this->financialReport->marginByCategory(
+            Carbon::parse($data['start_date'])->startOfDay(),
+            Carbon::parse($data['end_date'])->endOfDay(),
+        ));
     }
 
     public function profitByPeriod(Request $request): JsonResponse
@@ -332,43 +318,34 @@ class ReportController extends Controller
             'months_back' => ['nullable', 'integer', 'min:1', 'max:60'],
         ]);
 
-        $monthsBack = (int) ($data['months_back'] ?? 12);
-        $startDate = now()->subMonths($monthsBack)->startOfMonth();
+        $months = [];
+        for ($offset = (int) ($data['months_back'] ?? 12); $offset >= 0; $offset--) {
+            $month = now()->startOfMonth()->subMonths($offset);
+            $result = $this->financialReport->result($month->copy()->startOfMonth(), $month->copy()->endOfMonth());
 
-        $sales = Sale::query()
-            ->where('created_at', '>=', $startDate)
-            ->get();
+            if ($result['sales_count'] === 0 && $result['operating_expenses'] <= 0) {
+                continue;
+            }
 
-        $profits = $sales
-            ->groupBy(fn ($sale) => $sale->created_at->format('Y-m'))
-            ->map(function ($group, $month) {
-                $gross = (float) $group->sum('total');
-                $discount = (float) $group->sum('discount');
-                $net = $gross - $discount;
-                $estimatedCogs = $net * 0.60;
-                $grossProfit = $net * 0.40;
-                $operatingProfit = $net * 0.20;
-                $margin = $net > 0 ? ($operatingProfit / $net) * 100 : 0;
-
-                return [
-                    'month' => $month,
-                    'sales_count' => $group->count(),
+            $months[] = [
+                'month' => $month->format('Y-m'),
+                'sales_count' => $result['sales_count'],
                 'revenue' => [
-                    'gross' => $gross,
-                    'discount' => $discount,
-                    'net' => $net,
+                    'gross' => $result['gross'],
+                    'discount' => $result['discount'],
+                    'net' => $result['net'],
                 ],
                 'profit' => [
-                    'estimated_cogs' => $estimatedCogs,
-                    'gross_profit' => $grossProfit,
-                    'operating_profit' => $operatingProfit,
-                    'margin_pct' => round($margin, 2),
+                    'estimated_cogs' => $result['cogs'],
+                    'cost_coverage_pct' => $result['cost_coverage_pct'],
+                    'gross_profit' => $result['gross_profit'],
+                    'operating_expenses' => $result['operating_expenses'],
+                    'operating_profit' => $result['operating_profit'],
+                    'margin_pct' => $result['operating_margin_pct'],
                 ],
-                ];
-            })
-            ->sortBy('month')
-            ->values();
+            ];
+        }
 
-        return response()->json($profits);
+        return response()->json($months);
     }
 }

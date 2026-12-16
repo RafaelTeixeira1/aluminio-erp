@@ -60,5 +60,13 @@
             <button type="submit" class="bg-blue-600 text-white px-5 py-2 rounded-lg hover:bg-blue-700">Salvar configuracoes</button>
         </div>
     </form>
+
+    <div class="mt-6 bg-white rounded-lg shadow p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <h2 class="text-lg font-semibold text-gray-900">Backup do sistema</h2>
+            <p class="text-sm text-gray-600 mt-1">Baixe uma cópia dos dados e guarde fora do servidor, em local seguro: o arquivo tem dados de clientes e do financeiro. Imagens enviadas não vão junto.</p>
+        </div>
+        <a href="{{ route('settings.backup.download') }}" class="shrink-0 bg-slate-100 text-slate-800 px-5 py-2 rounded-lg hover:bg-slate-200 text-center">Baixar backup</a>
+    </div>
 </div>
 @endsection

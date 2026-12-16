@@ -4,9 +4,15 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\CatalogItem;
+use App\Models\Payable;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\Supplier;
 use App\Models\User;
+use App\Services\PayableService;
+use App\Services\PurchaseOrderService;
+use App\Services\SaleFacade;
+use App\Services\SaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -18,7 +24,9 @@ class ReportAdvancedApiTest extends TestCase
     {
         $admin = User::factory()->create(['profile' => 'admin', 'active' => true]);
 
-        Sale::factory()->count(2)->create(['total' => 1000.00, 'discount' => 100.00, 'created_at' => now()]);
+        Sale::factory()->count(2)->create(['subtotal' => 1000.00, 'discount' => 100.00, 'total' => 900.00]);
+        Sale::factory()->create(['subtotal' => 500.00, 'discount' => 0, 'total' => 500.00, 'status' => 'pendente']);
+        Sale::factory()->create(['subtotal' => 700.00, 'discount' => 0, 'total' => 700.00, 'status' => 'cancelada']);
 
         $response = $this->actingAs($admin)
             ->getJson('/api/relatorios/dre?start_date='.now()->toDateString().'&end_date='.now()->toDateString());
@@ -29,18 +37,56 @@ class ReportAdvancedApiTest extends TestCase
         $this->assertEquals(1800.0, (float) $response->json('revenue.net'));
     }
 
-    public function test_dre_calculates_margins(): void
+    public function test_dre_uses_real_purchase_cost_and_paid_expenses(): void
     {
         $admin = User::factory()->create(['profile' => 'admin', 'active' => true]);
+        $item = CatalogItem::query()->create([
+            'name' => 'Perfil', 'item_type' => 'produto', 'price' => 100, 'stock' => 0, 'stock_minimum' => 0, 'is_active' => true,
+        ]);
 
-        Sale::factory()->create(['total' => 1000.00, 'discount' => 0, 'created_at' => now()]);
+        // 10 un a R$ 40 e 10 un a R$ 60: custo medio R$ 50.
+        $purchases = app(PurchaseOrderService::class);
+        $order = $purchases->create([
+            'supplier_id' => Supplier::factory()->create()->id,
+            'items' => [['catalog_item_id' => $item->id, 'quantity' => 20, 'unit_cost' => 40]],
+        ], $admin->id);
+        $purchases->receiveItem($order, $order->items->first(), 10, $admin->id, 40);
+        $purchases->receiveItem($order->fresh(), $order->items->first(), 10, $admin->id, 60);
 
-        $response = $this->actingAs($admin)
-            ->getJson('/api/relatorios/dre?start_date='.now()->toDateString().'&end_date='.now()->toDateString());
+        $payable = Payable::query()->where('purchase_order_id', $order->id)->firstOrFail();
+        $this->assertEquals(1000.0, (float) $payable->amount_total);
 
-        $response->assertOk();
-        // Test:  60% COGS = 600, 40% gross profit
-        $this->assertEquals(40.0, (float) $response->json('costs.gross_margin_pct'));
+        $sales = app(SaleService::class);
+        $sale = $sales->create([], [['catalog_item_id' => $item->id, 'quantity' => 10, 'unit_price' => 100]], $admin->id);
+        app(SaleFacade::class)->confirmarVenda($sale, $admin->id);
+
+        // Pagar o fornecedor nao pode contar de novo como despesa; o aluguel sim.
+        $payables = app(PayableService::class);
+        $payables->settle($payable, 1000, $admin->id);
+        $rent = $payables->create(['vendor_name' => 'Imobiliaria', 'description' => 'Aluguel', 'category' => 'aluguel', 'amount_total' => 100], $admin->id);
+        $payables->settle($rent, 100, $admin->id);
+
+        $today = now()->toDateString();
+        $response = $this->actingAs($admin)->getJson("/api/relatorios/dre?start_date={$today}&end_date={$today}")->assertOk();
+
+        $this->assertEquals(1000.0, $response->json('revenue.net'));
+        $this->assertEquals(500.0, $response->json('costs.cogs_estimated'));
+        $this->assertEquals(100.0, $response->json('costs.cost_coverage_pct'));
+        $this->assertEquals(100.0, $response->json('expenses.operating'));
+        $this->assertEquals(400.0, $response->json('profit.net'));
+        $this->assertNull($response->json('warning'));
+    }
+
+    public function test_dre_warns_when_items_have_no_purchase_cost(): void
+    {
+        $admin = User::factory()->create(['profile' => 'admin', 'active' => true]);
+        Sale::factory()->create(['subtotal' => 1000.00, 'discount' => 0, 'total' => 1000.00]);
+
+        $today = now()->toDateString();
+        $response = $this->actingAs($admin)->getJson("/api/relatorios/dre?start_date={$today}&end_date={$today}")->assertOk();
+
+        $this->assertEquals(0.0, $response->json('costs.cost_coverage_pct'));
+        $this->assertNotNull($response->json('warning'));
     }
 
     public function test_admin_can_get_margin_by_category(): void

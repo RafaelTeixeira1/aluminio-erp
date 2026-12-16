@@ -65,7 +65,7 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'America/Sao_Paulo'),
 
     /*
     |--------------------------------------------------------------------------
@@ -152,5 +152,12 @@ return [
     'quote_validity_terms' => env('QUOTE_VALIDITY_TERMS', ''),
     'quote_legal_notes' => env('QUOTE_LEGAL_NOTES', ''),
     'quote_acceptance_note' => env('QUOTE_ACCEPTANCE_NOTE', ''),
+
+
+    'admin' => [
+        'name' => env('ADMIN_NAME', 'Administrador'),
+        'email' => env('ADMIN_EMAIL'),
+        'password' => env('ADMIN_PASSWORD'),
+    ],
 
 ];

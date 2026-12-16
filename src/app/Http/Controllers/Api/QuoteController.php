@@ -20,7 +20,7 @@ class QuoteController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $perPage = min((int) $request->integer('per_page', 15), 100);
 
         $quotes = Quote::query()
@@ -43,7 +43,7 @@ class QuoteController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'client_id' => ['required', 'integer', 'exists:clients,id'],
             'status' => ['nullable', 'in:aberto,aprovado,cancelado,expirado'],
@@ -70,7 +70,7 @@ class QuoteController extends Controller
 
     public function show(Quote $orcamento): JsonResponse
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
         $payload = $orcamento->load(['client', 'items.catalogItem', 'pieceDesigns', 'designSketches'])->toArray();
 
         if (!$canViewFinancial) {
@@ -84,7 +84,7 @@ class QuoteController extends Controller
 
     public function update(Request $request, Quote $orcamento): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'client_id' => ['sometimes', 'required', 'integer', 'exists:clients,id'],
             'status' => ['sometimes', 'required', 'in:aberto,aprovado,cancelado,expirado'],
@@ -111,14 +111,18 @@ class QuoteController extends Controller
 
     public function destroy(Quote $orcamento): JsonResponse
     {
-        $orcamento->delete();
+        try {
+            $this->quoteService->delete($orcamento);
+        } catch (DomainException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
 
         return response()->json(status: 204);
     }
 
     public function replaceItems(Request $request, Quote $orcamento): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.catalog_item_id' => ['nullable', 'integer', 'exists:catalog_items,id'],
@@ -129,10 +133,11 @@ class QuoteController extends Controller
             'items.*.width_mm' => ['nullable', 'numeric', 'gt:0'],
             'items.*.height_mm' => ['nullable', 'numeric', 'gt:0'],
             'items.*.metadata' => ['nullable', 'array'],
+            'refresh_prices' => ['nullable', 'boolean'],
         ]);
 
         try {
-            $quote = $this->quoteService->replaceItems($orcamento, $data['items']);
+            $quote = $this->quoteService->replaceItems($orcamento, $data['items'], (bool) ($data['refresh_prices'] ?? false));
         } catch (DomainException $exception) {
             return response()->json(['message' => $exception->getMessage()], 422);
         }
@@ -149,7 +154,7 @@ class QuoteController extends Controller
 
     public function addPieceDesigns(Request $request, Quote $orcamento): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'designs' => ['required', 'array', 'min:1'],
             'designs.*.title' => ['nullable', 'string', 'max:160'],
@@ -196,7 +201,7 @@ class QuoteController extends Controller
 
     public function convertToSale(Request $request, Quote $orcamento): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         try {
             $sale = $this->saleFacade->converterOrcamentoEmVenda($orcamento, $request->user()?->id);
         } catch (DomainException $exception) {

@@ -22,6 +22,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class QuoteController extends Controller
 {
@@ -63,7 +64,7 @@ class QuoteController extends Controller
                 ->chunk(500, function ($quotes) use ($output): void {
                     foreach ($quotes as $quote) {
                         fputcsv($output, [
-                            (string) $quote->id,
+                            $quote->display_number,
                             $quote->client?->name ?? 'Orcamento rapido',
                             (string) $quote->status,
                             $quote->valid_until?->format('d/m/Y') ?? '',
@@ -122,8 +123,13 @@ class QuoteController extends Controller
         return redirect()->route('quotes.index')->with('success', 'Orcamento criado com sucesso!');
     }
 
-    public function edit(Quote $quote): View
+    public function edit(Quote $quote): View|RedirectResponse
     {
+        if (!$quote->canBeEdited()) {
+            return redirect()->route('quotes.index')
+                ->withErrors(['quote' => "Orcamento {$quote->status} nao pode ser alterado. Duplique para criar uma nova proposta."]);
+        }
+
         $quote->load('items');
         $inlineSketch = Schema::hasTable('design_sketches')
             ? DesignSketch::query()->where('quote_id', $quote->id)->orderByDesc('updated_at')->first()
@@ -139,8 +145,19 @@ class QuoteController extends Controller
 
     public function update(StoreQuoteRequest $request, Quote $quote): RedirectResponse
     {
+        $data = $request->safe()->only([
+            'client_id', 'status', 'discount', 'valid_until', 'payment_method', 'notes', 'item_quantification_notes',
+        ]);
+        $data['discount'] = $data['discount'] ?? 0;
+        $items = $this->normalizedItems($request);
+
         try {
-            $quote = $this->quoteService->update($quote, $request->validated(), $this->normalizedItems($request));
+            $this->quoteService->update(
+                quote: $quote,
+                data: $data,
+                items: $items !== [] ? $items : null,
+                refreshPrices: $request->boolean('refresh_prices'),
+            );
         } catch (DomainException $exception) {
             return back()->withErrors(['quote' => $exception->getMessage()])->withInput();
         }
@@ -152,7 +169,11 @@ class QuoteController extends Controller
 
     public function destroy(Quote $quote): RedirectResponse
     {
-        $quote->delete();
+        try {
+            $this->quoteService->delete($quote);
+        } catch (DomainException $exception) {
+            return back()->withErrors(['quote' => $exception->getMessage()]);
+        }
 
         return redirect()->route('quotes.index')->with('success', 'Orcamento removido com sucesso!');
     }
@@ -172,18 +193,19 @@ class QuoteController extends Controller
     {
         $quote->load(['items', 'designSketches', 'pieceDesigns']);
 
-        $newQuote = Quote::query()->create([
+        // Mantem o mesmo prazo de validade em dias, contado a partir de hoje.
+        $validUntil = $quote->valid_until === null
+            ? null
+            : today()->addDays(max(1, (int) $quote->created_at->copy()->startOfDay()->diffInDays($quote->valid_until)));
+
+        $newQuote = $this->quoteService->create([
             'client_id' => $quote->client_id,
-            'created_by_user_id' => $request->user()?->id,
-            'status' => 'aberto',
-            'subtotal' => 0,
             'discount' => (float) $quote->discount,
-            'total' => 0,
-            'valid_until' => $quote->valid_until,
+            'valid_until' => $validUntil,
             'payment_method' => $quote->payment_method,
             'notes' => $quote->notes,
             'item_quantification_notes' => $quote->item_quantification_notes,
-        ]);
+        ], $request->user()?->id);
 
         $items = $quote->items->map(function ($item): array {
             return [
@@ -370,7 +392,14 @@ class QuoteController extends Controller
         ]);
 
         $emailService = app(\App\Services\EmailService::class);
-        $emailService->sendQuoteEmail($quote, $request->input('email'));
+
+        try {
+            $emailService->sendQuoteEmail($quote, (string) $request->input('email'));
+        } catch (TransportExceptionInterface $exception) {
+            report($exception);
+
+            return back()->withErrors(['email' => 'Nao foi possivel enviar o e-mail agora. Confira a configuracao de envio e tente de novo.']);
+        }
 
         return back()->with('success', 'Orçamento enviado por email com sucesso!');
     }
@@ -506,6 +535,7 @@ class QuoteController extends Controller
                     }
 
                     $nested
+                        ->orWhere('quote_number', 'like', "%{$search}%")
                         ->orWhere('notes', 'like', "%{$search}%")
                         ->orWhereHas('client', function ($clientQuery) use ($search) {
                             $clientQuery

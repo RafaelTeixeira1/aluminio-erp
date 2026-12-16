@@ -23,6 +23,20 @@ abstract class QuoteState
         throw $this->refuse('alterado');
     }
 
+    public function assertCanDelete(Quote $quote): void
+    {
+    }
+
+    /**
+     * Situacoes que o usuario pode escolher a partir desta, para montar o formulario.
+     *
+     * @return array<int, string>
+     */
+    public function availableTransitions(): array
+    {
+        return [];
+    }
+
     public function approve(Quote $quote): void
     {
         throw $this->refuse('aprovado');
@@ -43,6 +57,14 @@ abstract class QuoteState
         throw $this->refuse('expirado');
     }
 
+    /**
+     * Volta a valer depois que a venda gerada por ele foi cancelada (usado pela SaleFacade).
+     */
+    public function releaseFromSale(Quote $quote): void
+    {
+        throw $this->refuse('liberado para nova venda');
+    }
+
     public function assertCanConvert(Quote $quote): void
     {
         throw $this->refuse('convertido em venda');
@@ -55,12 +77,12 @@ abstract class QuoteState
     }
 
     /**
-     * Regra comum aos estados que permitem conversao: o orcamento precisa estar dentro da validade.
+     * Regra comum a aprovacao e conversao: o orcamento precisa estar dentro da validade.
      */
-    protected function assertWithinValidity(Quote $quote): void
+    protected function assertWithinValidity(Quote $quote, string $action = 'converter em venda'): void
     {
-        if ($quote->valid_until !== null && $quote->valid_until->copy()->endOfDay()->isPast()) {
-            throw new InvalidQuoteTransition('Orcamento vencido. Atualize a validade antes de converter em venda.');
+        if ($quote->isPastDue()) {
+            throw new InvalidQuoteTransition("Orcamento vencido. Atualize a validade antes de {$action}.");
         }
     }
 

@@ -16,8 +16,9 @@ abstract class QuoteItemCreator
 {
     /**
      * @param array<string, mixed> $data
+     * @param float|null $agreedPrice preco ja combinado com o cliente; sem ele, vale o do catalogo
      */
-    public function montarItem(?CatalogItem $product, array $data): QuoteItem
+    public function montarItem(?CatalogItem $product, array $data, ?float $agreedPrice = null): QuoteItem
     {
         $item = $this->criarItem($product);
 
@@ -26,7 +27,7 @@ abstract class QuoteItemCreator
             'item_name' => $product !== null ? (string) $product->name : (string) ($data['item_name'] ?? ''),
             'item_type' => $product !== null ? (string) $product->item_type : (string) ($data['item_type'] ?? 'produto'),
             'quantity' => (float) ($data['quantity'] ?? 0),
-            'unit_price' => $product !== null ? (float) $product->price : (float) ($data['unit_price'] ?? 0),
+            'unit_price' => $agreedPrice ?? ($product !== null ? (float) $product->price : (float) ($data['unit_price'] ?? 0)),
             'width_mm' => $data['width_mm'] ?? null,
             'height_mm' => $data['height_mm'] ?? null,
         ]);

@@ -15,6 +15,11 @@ class ApprovedQuoteState extends QuoteState
     {
     }
 
+    public function availableTransitions(): array
+    {
+        return ['aberto', 'cancelado', 'expirado'];
+    }
+
     public function reopen(Quote $quote): void
     {
         $quote->changeState(new OpenQuoteState());

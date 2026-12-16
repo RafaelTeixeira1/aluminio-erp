@@ -42,6 +42,8 @@ class GlassQuoteItem extends QuoteItem
     {
         return [
             'sale_unit' => 'm2',
+            'width_mm' => (float) $this->width_mm,
+            'height_mm' => (float) $this->height_mm,
             'area_m2' => $this->totalAreaM2(),
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDisplayNumber;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,7 +19,7 @@ use App\States\Quote\UnknownQuoteState;
 
 class Quote extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasDisplayNumber, HasFactory, SoftDeletes;
 
     protected $fillable = [
         'quote_number',
@@ -42,6 +43,16 @@ class Quote extends Model
             'total' => 'decimal:2',
             'valid_until' => 'date',
         ];
+    }
+
+    protected function documentNumberColumn(): string
+    {
+        return 'quote_number';
+    }
+
+    public function isPastDue(): bool
+    {
+        return $this->valid_until !== null && $this->valid_until->lt(today());
     }
 
     public function client(): BelongsTo
@@ -88,6 +99,35 @@ class Quote extends Model
             'expirado' => new ExpiredQuoteState(),
             default => new UnknownQuoteState((string) $this->status),
         };
+    }
+
+    public function canBeEdited(): bool
+    {
+        return $this->allows(fn (QuoteState $state) => $state->assertCanEdit($this));
+    }
+
+    public function canBeConverted(): bool
+    {
+        return $this->allows(fn (QuoteState $state) => $state->assertCanConvert($this));
+    }
+
+    public function canBeDeleted(): bool
+    {
+        return $this->allows(fn (QuoteState $state) => $state->assertCanDelete($this));
+    }
+
+    /**
+     * @param callable(QuoteState): void $check
+     */
+    private function allows(callable $check): bool
+    {
+        try {
+            $check($this->state());
+
+            return true;
+        } catch (InvalidQuoteTransition) {
+            return false;
+        }
     }
 
     /**
