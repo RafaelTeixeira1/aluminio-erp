@@ -161,7 +161,7 @@
         @forelse($recent_sales as $sale)
             <div class="flex items-center justify-between border border-gray-100 rounded-lg p-4 hover:bg-gray-50 transition">
                 <div>
-                    <p class="text-sm font-medium text-gray-900">#{{ $sale->id }} — {{ $sale->client_name ?? 'Cliente não informado' }}</p>
+                    <p class="text-sm font-medium text-gray-900">{{ $sale->sale_number ?: '#'.$sale->id }} — {{ $sale->client_name ?? 'Cliente não informado' }}</p>
                     <p class="text-xs text-gray-500 mt-1">{{ \Carbon\Carbon::parse($sale->created_at)->diffForHumans() }}</p>
                 </div>
                 <div class="text-right flex items-center gap-4">
@@ -169,7 +169,7 @@
                         <p class="text-sm font-semibold text-gray-900">R$ {{ number_format((float) $sale->total, 2, ',', '.') }}</p>
                     @endif
                     <span class="text-xs px-3 py-1 rounded-full font-medium
-                        {{ $sale->status === 'confirmada' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">
+                        {{ ['confirmada' => 'bg-green-100 text-green-800', 'cancelada' => 'bg-red-100 text-red-800'][$sale->status] ?? 'bg-yellow-100 text-yellow-800' }}">
                         {{ ucfirst($sale->status) }}
                     </span>
                 </div>

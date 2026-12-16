@@ -29,6 +29,10 @@
     <div class="mb-4 p-4 bg-green-100 border border-green-300 text-green-800 rounded-lg">{{ session('success') }}</div>
 @endif
 
+@if ($errors->any())
+    <div class="mb-4 p-4 bg-red-100 border border-red-300 text-red-800 rounded-lg">{{ $errors->first() }}</div>
+@endif
+
 <form method="GET" action="{{ route('quotes.index') }}" class="mb-4 bg-white rounded-lg shadow p-4">
     <div class="grid grid-cols-1 md:grid-cols-8 gap-3">
         <div>
@@ -99,7 +103,7 @@
         <tbody class="divide-y divide-gray-100">
             @forelse($quotes as $quote)
                 <tr class="hover:bg-gray-50">
-                    <td class="px-6 py-4 text-sm text-gray-700">{{ $quote->id }}</td>
+                    <td class="px-6 py-4 text-sm text-gray-700 whitespace-nowrap">{{ $quote->display_number }}</td>
                     <td class="px-6 py-4 text-sm font-medium text-gray-900">
                         @if($quote->client)
                             {{ $quote->client->name }}
@@ -117,24 +121,28 @@
                     <td class="px-6 py-4 text-sm text-gray-700">{{ $quote->valid_until ? $quote->valid_until->format('d/m/Y') : '-' }}</td>
                     <td class="px-6 py-4 text-sm font-semibold text-right text-gray-900">R$ {{ number_format((float) $quote->total, 2, ',', '.') }}</td>
                     <td class="px-6 py-4 text-sm text-right table-actions">
-                        <a href="{{ route('quotes.edit', $quote) }}" class="text-blue-600 hover:text-blue-900">Editar</a>
+                        @if($quote->currentStatus()->isEditable())
+                            <a href="{{ route('quotes.edit', $quote) }}" class="text-blue-600 hover:text-blue-900">Editar</a>
+                        @endif
                         <a href="{{ route('quotes.printPreview', $quote) }}" target="_blank" class="text-slate-600 hover:text-slate-900">Impressao</a>
                         <button type="button" data-action="open-email-modal" data-quote-id="{{ $quote->id }}" data-client-email="{{ e($quote->client?->email ?? '') }}" class="text-amber-600 hover:text-amber-900">Email</button>
                         <form action="{{ route('quotes.duplicate', $quote) }}" method="POST" class="inline" onsubmit="return confirm('Deseja duplicar este orçamento?');">
                             @csrf
                             <button type="submit" class="text-indigo-600 hover:text-indigo-900">Duplicar</button>
                         </form>
-                        @if(in_array($quote->status, ['aberto', 'aprovado']))
+                        @if($quote->currentStatus()->isConvertible() && !$quote->isPastDue())
                             <form action="{{ route('quotes.convert', $quote) }}" method="POST" class="inline">
                                 @csrf
                                 <button type="submit" class="text-green-600 hover:text-green-900">Converter</button>
                             </form>
                         @endif
-                        <form action="{{ route('quotes.destroy', $quote) }}" method="POST" class="inline" onsubmit="return confirm('Deseja remover este orcamento?');">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="text-red-600 hover:text-red-900">Excluir</button>
-                        </form>
+                        @if($quote->currentStatus()->isEditable())
+                            <form action="{{ route('quotes.destroy', $quote) }}" method="POST" class="inline" onsubmit="return confirm('Deseja remover este orcamento?');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="text-red-600 hover:text-red-900">Excluir</button>
+                            </form>
+                        @endif
                     </td>
                 </tr>
             @empty

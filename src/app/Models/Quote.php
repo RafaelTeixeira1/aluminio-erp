@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\QuoteStatus;
+use App\Models\Concerns\HasDisplayNumber;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Quote extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasDisplayNumber, HasFactory, SoftDeletes;
 
     protected $fillable = [
         'quote_number',
@@ -34,6 +36,21 @@ class Quote extends Model
             'total' => 'decimal:2',
             'valid_until' => 'date',
         ];
+    }
+
+    protected function documentNumberColumn(): string
+    {
+        return 'quote_number';
+    }
+
+    public function currentStatus(): QuoteStatus
+    {
+        return QuoteStatus::tryFrom((string) $this->status) ?? QuoteStatus::Aberto;
+    }
+
+    public function isPastDue(): bool
+    {
+        return $this->valid_until !== null && $this->valid_until->lt(today());
     }
 
     public function client(): BelongsTo

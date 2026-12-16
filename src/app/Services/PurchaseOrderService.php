@@ -117,6 +117,10 @@ class PurchaseOrderService
             $order = PurchaseOrder::query()->whereKey($purchaseOrder->id)->lockForUpdate()->firstOrFail();
             $item = PurchaseOrderItem::query()->whereKey($purchaseOrderItem->id)->lockForUpdate()->firstOrFail();
 
+            if (!in_array($order->status, ['aberto', 'parcial'], true)) {
+                throw new DomainException('Compra nao permite recebimento nesse status.');
+            }
+
             $remaining = (float) $item->quantity_ordered - (float) $item->quantity_received;
             if ($quantity > $remaining + 0.000001) {
                 throw new DomainException('Quantidade recebida maior que o saldo pendente do item.');
@@ -174,24 +178,35 @@ class PurchaseOrderService
 
     public function cancel(PurchaseOrder $purchaseOrder, ?string $notes = null): PurchaseOrder
     {
-        if ($purchaseOrder->status === 'recebido') {
-            throw new DomainException('Compra recebida nao pode ser cancelada.');
-        }
+        return DB::transaction(function () use ($purchaseOrder, $notes): PurchaseOrder {
+            $purchaseOrder = PurchaseOrder::query()->whereKey($purchaseOrder->getKey())->lockForUpdate()->firstOrFail();
 
-        $purchaseOrder->update([
-            'status' => 'cancelado',
-            'notes' => $notes !== null && trim($notes) !== '' ? $notes : $purchaseOrder->notes,
-        ]);
+            if ($purchaseOrder->status === 'recebido') {
+                throw new DomainException('Compra recebida nao pode ser cancelada.');
+            }
 
-        $this->auditLogService->record(
-            action: 'purchase_order.canceled',
-            userId: $purchaseOrder->created_by_user_id,
-            entityType: PurchaseOrder::class,
-            entityId: $purchaseOrder->id,
-            payload: ['status' => 'cancelado'],
-        );
+            if ($purchaseOrder->status === 'cancelado') {
+                throw new DomainException('Compra ja esta cancelada.');
+            }
 
-        return $purchaseOrder->fresh(['supplier', 'items.catalogItem', 'payable']);
+            // O que ja entrou no estoque continua devido ao fornecedor.
+            $this->createPayableForReceived($purchaseOrder, null, null);
+
+            $purchaseOrder->update([
+                'status' => 'cancelado',
+                'notes' => $notes !== null && trim($notes) !== '' ? $notes : $purchaseOrder->notes,
+            ]);
+
+            $this->auditLogService->record(
+                action: 'purchase_order.canceled',
+                userId: $purchaseOrder->created_by_user_id,
+                entityType: PurchaseOrder::class,
+                entityId: $purchaseOrder->id,
+                payload: ['status' => 'cancelado'],
+            );
+
+            return $purchaseOrder->fresh(['supplier', 'items.catalogItem', 'payable']);
+        });
     }
 
     private function recalculateTotals(PurchaseOrder $purchaseOrder): void
@@ -229,7 +244,19 @@ class PurchaseOrderService
 
     private function ensurePayableWhenFullyReceived(PurchaseOrder $purchaseOrder, ?string $documentNumber, ?Carbon $dueDate): void
     {
-        if ($purchaseOrder->status !== 'recebido') {
+        if ($purchaseOrder->status === 'recebido') {
+            $this->createPayableForReceived($purchaseOrder, $documentNumber, $dueDate);
+        }
+    }
+
+    private function createPayableForReceived(PurchaseOrder $purchaseOrder, ?string $documentNumber, ?Carbon $dueDate): void
+    {
+        // Soma o que foi recebido pelo custo de cada entrega, que pode mudar entre uma e outra.
+        $amount = round((float) $purchaseOrder->items()->with('receipts')->get()
+            ->flatMap->receipts
+            ->sum(fn ($receipt): float => (float) $receipt->quantity * (float) $receipt->unit_cost), 2);
+
+        if ($amount <= 0) {
             return;
         }
 
@@ -250,9 +277,9 @@ class PurchaseOrderService
             'created_by_user_id' => $purchaseOrder->created_by_user_id,
             'settled_by_user_id' => null,
             'status' => 'aberto',
-            'amount_total' => (float) $purchaseOrder->total,
+            'amount_total' => $amount,
             'amount_paid' => 0,
-            'balance' => (float) $purchaseOrder->total,
+            'balance' => $amount,
             'due_date' => $dueDate?->toDateString() ?? $purchaseOrder->payment_due_date,
             'paid_at' => null,
             'notes' => 'Gerado automaticamente a partir da compra '.($purchaseOrder->order_number ?? '#'.$purchaseOrder->id),

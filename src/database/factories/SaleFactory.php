@@ -16,16 +16,16 @@ class SaleFactory extends Factory
 
     public function definition(): array
     {
-        $total = $this->faker->randomFloat(2, 100, 5000);
-        $discount = $this->faker->randomFloat(2, 0, $total * 0.2);
+        $subtotal = $this->faker->randomFloat(2, 100, 5000);
+        $discount = $this->faker->randomFloat(2, 0, $subtotal * 0.2);
 
         return [
             'client_id' => Client::factory(),
             'created_by_user_id' => User::factory(),
             'sale_number' => $this->faker->unique()->numberBetween(1, 99999),
             'status' => 'confirmada',
-            'subtotal' => $total,
-            'total' => $total,
+            'subtotal' => $subtotal,
+            'total' => round($subtotal - $discount, 2),
             'discount' => $discount,
         ];
     }

@@ -13,8 +13,8 @@ class ClientController extends Controller
     public function index(): View
     {
         $clients = Client::query()
-            ->withCount('sales')
-            ->withSum('sales as total_spent', 'total')
+            ->withCount(['sales' => fn ($query) => $query->confirmed()])
+            ->withSum(['sales as total_spent' => fn ($query) => $query->confirmed()], 'total')
             ->orderBy('name')
             ->paginate(15);
 

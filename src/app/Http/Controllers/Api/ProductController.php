@@ -12,7 +12,7 @@ class ProductController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $perPage = min((int) $request->integer('per_page', 15), 100);
         $search = $request->string('search')->toString();
         $type = $request->string('tipo_item')->toString();
@@ -36,7 +36,7 @@ class ProductController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
@@ -76,7 +76,7 @@ class ProductController extends Controller
 
     public function show(CatalogItem $produto): JsonResponse
     {
-        $canViewFinancial = (string) (request()->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) request()->user()?->canViewFinancial();
         $payload = $produto->load('category')->toArray();
         if (!$canViewFinancial) {
             $payload = $this->maskProductFinancial($payload);
@@ -89,7 +89,7 @@ class ProductController extends Controller
 
     public function update(Request $request, CatalogItem $produto): JsonResponse
     {
-        $canViewFinancial = (string) ($request->user()?->profile ?? '') !== 'vendedor';
+        $canViewFinancial = (bool) $request->user()?->canViewFinancial();
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],

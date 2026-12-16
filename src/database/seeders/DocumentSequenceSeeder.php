@@ -48,7 +48,8 @@ class DocumentSequenceSeeder extends Seeder
         ];
 
         foreach ($sequences as $seq) {
-            DocumentSequence::updateOrCreate(
+            // firstOrCreate: rodar o seeder de novo nao pode voltar a numeracao para 1.
+            DocumentSequence::firstOrCreate(
                 ['code' => $seq['code']],
                 array_merge($seq, ['next_number' => 1, 'is_active' => true])
             );

@@ -4,6 +4,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureUserProfile;
 use App\Http\Middleware\LogApiRequest;
 
@@ -19,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'api.token' => AuthenticateApiToken::class,
+            'active' => EnsureUserIsActive::class,
             'profile' => EnsureUserProfile::class,
             'api.request.log' => LogApiRequest::class,
         ]);

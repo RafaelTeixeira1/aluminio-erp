@@ -38,7 +38,7 @@
     <div class="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-bold text-gray-900">{{ $sale ? 'Editar Itens da Venda #' . $sale->id : 'Nova Venda' }}</h1>
+                <h1 class="text-2xl font-bold text-gray-900">{{ $sale ? 'Editar Itens da Venda ' . $sale->display_number : 'Nova Venda' }}</h1>
                 <p class="text-sm text-gray-600 mt-1">Fluxo guiado para montar a venda com cálculo automático e validação antes de salvar.</p>
             </div>
             <div class="flex items-center gap-2 text-xs font-semibold">

@@ -51,6 +51,14 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * Perfis que enxergam valores consolidados (faturamento, totais, saldos).
+     */
+    public function canViewFinancial(): bool
+    {
+        return in_array($this->profile, ['admin', 'operador'], true);
+    }
+
     public function apiTokens(): HasMany
     {
         return $this->hasMany(ApiToken::class);

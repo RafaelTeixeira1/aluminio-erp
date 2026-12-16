@@ -10,7 +10,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             DocumentSequenceSeeder::class,
-            ProductionSeeder::class,
+            app()->isProduction() ? ProductionSeeder::class : DemoSeeder::class,
         ]);
     }
 }

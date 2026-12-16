@@ -83,7 +83,7 @@
                 @endphp
                 <tr>
                     <td>#{{ $receivable->id }}</td>
-                    <td>#{{ $receivable->sale_id ?? '-' }}</td>
+                    <td>{{ $receivable->sale?->display_number ?? '-' }}</td>
                     <td>{{ $receivable->installment_number }}/{{ $receivable->installment_count }}</td>
                     <td>{{ $receivable->client?->name ?? 'Sem cliente' }}</td>
                     <td>{{ ucfirst((string) $statusLabel) }}</td>

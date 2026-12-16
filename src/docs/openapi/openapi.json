@@ -101,6 +101,34 @@
         "security": [{ "BearerToken": [] }]
       }
     },
+    "/api/vendas/{venda}/cancelar": {
+      "post": {
+        "tags": ["Vendas"],
+        "summary": "Cancela venda. Confirmada: somente admin, devolve estoque e cancela titulos",
+        "security": [{ "BearerToken": [] }],
+        "parameters": [{ "name": "venda", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["reason"],
+                "properties": {
+                  "reason": { "type": "string", "maxLength": 500 },
+                  "refund_confirmed": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Venda cancelada" },
+          "403": { "description": "Perfil sem permissao" },
+          "422": { "description": "Regra de negocio violada" }
+        }
+      }
+    },
     "/api/contas-a-pagar": {
       "get": {
         "tags": ["Financeiro"],

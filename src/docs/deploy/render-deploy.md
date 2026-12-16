@@ -2,9 +2,7 @@
 
 Este guia foi feito para publicar o projeto na Render com:
 
-- 1 Web Service (aplicacao)
-- 1 Worker (fila)
-- 1 Cron Job (scheduler)
+- 1 Web Service (aplicacao, com o agendador rodando no mesmo container)
 
 ## 1) O que voce precisa
 
@@ -30,8 +28,6 @@ Sugestoes de MySQL gerenciado:
 3. Selecione este repositorio.
 4. A Render vai ler `render.yaml` e criar:
    - `aluminio-erp-web`
-   - `aluminio-erp-queue`
-   - `aluminio-erp-scheduler`
 
 O blueprint esta configurado para buscar segredos no Environment Group:
 
@@ -62,12 +58,10 @@ Obrigatorias:
 - `MAIL_USERNAME` = usuario SMTP
 - `MAIL_PASSWORD` = senha SMTP
 - `MAIL_FROM_ADDRESS` = email remetente
+- `ADMIN_EMAIL` = email do primeiro administrador
+- `ADMIN_PASSWORD` = senha do primeiro administrador (minimo 12 caracteres; usada so com o banco vazio)
 
-Depois, linke esse grupo aos 3 servicos:
-
-- `aluminio-erp-web`
-- `aluminio-erp-queue`
-- `aluminio-erp-scheduler`
+Depois, linke esse grupo ao servico `aluminio-erp-web`.
 
 Ja definidos no blueprint (nao sensiveis):
 
@@ -92,17 +86,15 @@ php artisan key:generate --show
 
 2. Copie o valor (ex: `base64:...`) e cole em `APP_KEY` na Render.
 
-## 7) Migracoes no primeiro deploy
+## 7) Primeiro deploy
 
-Depois que o Web Service subir, abra `Shell` no servico web e rode:
+Ao iniciar, o container aplica as migracoes, cria o administrador (se o banco estiver vazio),
+publica a pasta de imagens e liga o agendador. Nao e preciso rodar comandos no Shell.
 
-```bash
-php artisan migrate --force
-php artisan db:seed --force
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-```
+Depois de entrar pela primeira vez, troque a senha em `/perfil` e remova `ADMIN_PASSWORD` da Render.
+
+O disco do container e apagado a cada deploy. Baixe o backup em `Configuracoes Comerciais`
+e, para manter as imagens enviadas, configure um disco persistente em `storage/app`.
 
 ## 8) Validacao rapida
 
@@ -128,5 +120,4 @@ php artisan ops:backup --label=render-primeiro-deploy
 
 - Erro 500 apos deploy: geralmente `APP_KEY` vazio ou credencial de DB incorreta.
 - Login sem sessao: confirme `APP_URL` correto e HTTPS.
-- Fila nao processa: confirme worker `aluminio-erp-queue` em status `Running`.
-- Tarefas diarias nao rodam: confirme cron `aluminio-erp-scheduler` ativo.
+- Tarefas diarias nao rodam: o agendador para quando o servico hiberna. Os vencidos sao atualizados tambem a cada inicio, e a conversao sempre confere a validade.

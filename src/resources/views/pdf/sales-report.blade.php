@@ -75,7 +75,7 @@
         <tbody>
             @forelse($sales as $sale)
                 <tr>
-                    <td>{{ $sale->id }}</td>
+                    <td>{{ $sale->display_number }}</td>
                     <td>{{ $sale->client?->name ?? '-' }}</td>
                     <td>{{ ucfirst($sale->status) }}</td>
                     <td class="right">{{ $sale->items->count() }}</td>

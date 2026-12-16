@@ -187,7 +187,7 @@
                 </div>
                 <div class="header-col right">
                     <p class="doc-title">VENDA</p>
-                    <p style="margin: 6px 0 0;"><strong>#{{ $sale->id }}</strong></p>
+                    <p style="margin: 6px 0 0;"><strong>{{ $sale->display_number }}</strong></p>
                     @if($sale->quote_id)
                         <p class="muted" style="margin: 2px 0 0;">Orçamento: #{{ $sale->quote_id }}</p>
                     @endif

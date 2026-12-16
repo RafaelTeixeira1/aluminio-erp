@@ -97,8 +97,8 @@ class ClientAnalysisApiTest extends TestCase
         $response = $this->actingAs($admin)
             ->getJson("/api/clientes/{$client->id}/analise");
 
-        $response->assertOk();
-        $this->assertEquals(40.0, (float) $response->json('cost_analysis.estimated_margin_percentage'));
+        // Sem compra registrada nao ha custo: o relatorio avisa em vez de inventar uma margem.
+        $response->assertOk()->assertJsonPath('cost_analysis.cost_coverage_pct', 0);
     }
 
     public function test_non_admin_cannot_access_client_analysis(): void

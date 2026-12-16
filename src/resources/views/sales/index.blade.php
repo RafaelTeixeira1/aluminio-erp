@@ -30,8 +30,8 @@
 <form method="GET" action="{{ route('sales.index') }}" class="mb-4 bg-white rounded-lg shadow p-4">
     <div class="grid grid-cols-1 md:grid-cols-7 gap-3">
         <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">Cliente</label>
-            <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Nome do cliente" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+            <label class="block text-xs font-medium text-gray-600 mb-1">Cliente ou número</label>
+            <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Nome ou número" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
         </div>
         <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Status</label>
@@ -39,6 +39,7 @@
                 <option value="">Todos</option>
                 <option value="pendente" {{ ($filters['status'] ?? '') === 'pendente' ? 'selected' : '' }}>Pendente</option>
                 <option value="confirmada" {{ ($filters['status'] ?? '') === 'confirmada' ? 'selected' : '' }}>Confirmada</option>
+                <option value="cancelada" {{ ($filters['status'] ?? '') === 'cancelada' ? 'selected' : '' }}>Cancelada</option>
             </select>
         </div>
         <div>
@@ -87,29 +88,40 @@
         <tbody class="divide-y divide-gray-100">
             @forelse($sales as $sale)
                 <tr class="hover:bg-gray-50">
-                    <td class="px-6 py-4 text-sm text-gray-700">{{ $sale->id }}</td>
+                    <td class="px-6 py-4 text-sm text-gray-700 whitespace-nowrap">{{ $sale->display_number }}</td>
                     <td class="px-6 py-4 text-sm font-medium text-gray-900">{{ $sale->client->name ?? '-' }}</td>
                     <td class="px-6 py-4 text-sm">
-                        <span class="px-2 py-1 rounded-full text-xs font-semibold {{ $sale->status === 'confirmada' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">{{ ucfirst($sale->status) }}</span>
+                        <span class="px-2 py-1 rounded-full text-xs font-semibold {{ ['confirmada' => 'bg-green-100 text-green-800', 'cancelada' => 'bg-red-100 text-red-800'][$sale->status] ?? 'bg-yellow-100 text-yellow-800' }}">{{ ucfirst($sale->status) }}</span>
                     </td>
                     <td class="px-6 py-4 text-sm text-right text-gray-700">{{ $sale->items->count() }}</td>
                     <td class="px-6 py-4 text-sm font-semibold text-right text-gray-900">R$ {{ number_format((float) $sale->total, 2, ',', '.') }}</td>
                     <td class="px-6 py-4 text-sm text-right table-actions">
                         <a href="{{ route('sales.printPreview', $sale) }}" target="_blank" class="text-slate-600 hover:text-slate-900">Impressao</a>
-                        @if($sale->status !== 'confirmada')
+                        @if($sale->status === 'pendente')
                             <a href="{{ route('sales.edit', $sale) }}" class="text-blue-600 hover:text-blue-900">Editar Itens</a>
                             <button
                                 type="button"
                                 class="text-green-600 hover:text-green-900"
                                 data-action="open-confirm-modal"
                                 data-sale-id="{{ $sale->id }}"
+                                data-sale-number="{{ $sale->display_number }}"
                                 data-sale-total="{{ number_format((float) $sale->total, 2, ',', '.') }}"
                                 data-sale-client="{{ $sale->client->name ?? 'Sem cliente' }}"
                             >
                                 Confirmar
                             </button>
-                        @else
-                            <span class="text-gray-500">Concluida</span>
+                        @endif
+                        @if($sale->status === 'pendente' || ($sale->status === 'confirmada' && auth()->user()?->profile === 'admin'))
+                            <button
+                                type="button"
+                                class="text-red-600 hover:text-red-900"
+                                data-action="open-cancel-modal"
+                                data-cancel-url="{{ route('sales.cancel', $sale) }}"
+                                data-sale-number="{{ $sale->display_number }}"
+                                data-sale-confirmed="{{ $sale->status === 'confirmada' ? '1' : '0' }}"
+                            >
+                                Cancelar
+                            </button>
                         @endif
                     </td>
                 </tr>
@@ -176,7 +188,50 @@
     </div>
 </div>
 
+<div id="cancelSaleModal" class="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" style="display: none;">
+    <form id="cancelSaleForm" method="POST" class="w-full max-w-lg bg-white rounded-xl shadow-xl p-5 space-y-4">
+        @csrf
+        <h3 class="text-lg font-semibold text-gray-900">Cancelar venda <span id="cancelSaleNumber"></span></h3>
+        <p id="cancelSaleEffects" class="text-sm text-gray-600">O estoque volta, os títulos a receber são cancelados e o orçamento de origem volta para aprovado.</p>
+
+        <div>
+            <label for="cancelReason" class="block text-sm font-medium text-gray-700 mb-1">Motivo</label>
+            <textarea id="cancelReason" name="reason" rows="2" maxlength="500" required class="w-full px-3 py-2 border border-gray-300 rounded-lg"></textarea>
+        </div>
+
+        <label id="cancelRefundField" class="flex items-start gap-2 text-sm text-gray-700">
+            <input type="checkbox" name="refund_confirmed" value="1" class="mt-1">
+            <span>Se já houve recebimento, confirmo que o valor foi devolvido ao cliente. A saída será lançada no caixa.</span>
+        </label>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
+            <button type="button" id="closeCancelSaleModal" class="px-4 py-2 rounded-lg bg-gray-200 text-gray-800 hover:bg-gray-300">Voltar</button>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700">Cancelar venda</button>
+        </div>
+    </form>
+</div>
+
 <script>
+const cancelSaleModal = document.getElementById('cancelSaleModal');
+const cancelSaleForm = document.getElementById('cancelSaleForm');
+
+document.querySelectorAll('[data-action="open-cancel-modal"]').forEach((button) => {
+    button.addEventListener('click', () => {
+        const confirmed = button.dataset.saleConfirmed === '1';
+        cancelSaleForm.reset();
+        cancelSaleForm.action = button.dataset.cancelUrl;
+        document.getElementById('cancelSaleNumber').textContent = button.dataset.saleNumber;
+        document.getElementById('cancelSaleEffects').style.display = confirmed ? '' : 'none';
+        document.getElementById('cancelRefundField').style.display = confirmed ? '' : 'none';
+        cancelSaleModal.style.display = 'grid';
+        document.getElementById('cancelReason').focus();
+    });
+});
+
+document.getElementById('closeCancelSaleModal')?.addEventListener('click', () => {
+    cancelSaleModal.style.display = 'none';
+});
+
 const confirmSaleModal = document.getElementById('confirmSaleModal');
 const confirmSaleForm = document.getElementById('confirmSaleForm');
 const confirmInstallments = document.getElementById('confirmInstallments');
@@ -207,7 +262,7 @@ function openConfirmModal(button) {
     const total = button.getAttribute('data-sale-total') || '-';
 
     confirmSaleForm.action = `/vendas/${saleId}/confirmar`;
-    confirmSaleNumber.textContent = `#${saleId}`;
+    confirmSaleNumber.textContent = button.getAttribute('data-sale-number') || `#${saleId}`;
     confirmSaleClient.textContent = client;
     confirmSaleTotal.textContent = `R$ ${total}`;
 

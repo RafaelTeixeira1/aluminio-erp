@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Mail\QuoteEmail;
 use App\Models\Client;
 use App\Models\DesignSketch;
 use App\Models\Quote;
@@ -11,7 +10,6 @@ use App\Models\Sale;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class WebQuoteActionsTest extends TestCase
@@ -20,9 +18,7 @@ class WebQuoteActionsTest extends TestCase
 
     public function test_vendedor_can_send_quote_email(): void
     {
-        Mail::fake();
-        Storage::fake('local');
-
+        // Sem Mail::fake(): o mailer "array" monta a mensagem de verdade, com template e anexo.
         $vendedor = User::factory()->create([
             'profile' => 'vendedor',
             'active' => true,
@@ -38,11 +34,16 @@ class WebQuoteActionsTest extends TestCase
             ->assertRedirect()
             ->assertSessionHas('success', 'Orçamento enviado por email com sucesso!');
 
-        Mail::assertSent(QuoteEmail::class, function (QuoteEmail $mail) {
-            return $mail->hasTo('destinatario@example.com');
-        });
+        $messages = Mail::mailer('array')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages);
 
-        $this->assertTrue(Storage::disk('local')->exists('temp/quote-'.$quote->id.'.pdf'));
+        $email = $messages->first()->getOriginalMessage();
+        $this->assertSame('destinatario@example.com', $email->getTo()[0]->getAddress());
+        $this->assertStringContainsString('Total:', (string) $email->getHtmlBody());
+        $this->assertStringNotContainsString('| Produto', (string) $email->getHtmlBody());
+
+        $this->assertCount(1, $email->getAttachments());
+        $this->assertStringStartsWith('%PDF', $email->getAttachments()[0]->getBody());
     }
 
     public function test_vendedor_can_duplicate_quote_with_items_and_design_sketches(): void

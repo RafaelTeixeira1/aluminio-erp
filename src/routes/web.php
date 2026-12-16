@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Web\BackupDownloadController;
 use App\Http\Controllers\Web\ManagementController;
 use App\Http\Controllers\Web\CategoryController;
 use App\Http\Controllers\Web\CatalogItemController;
@@ -30,7 +31,7 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [LoginController::class, 'login'])->name('auth.login');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::get('/perfil', [ManagementController::class, 'profile'])->name('profile.edit');
     Route::put('/perfil', [ManagementController::class, 'updateProfile'])->name('profile.update');
@@ -55,6 +56,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/vendas/{sale}/pdf', [SaleController::class, 'printPdf'])->name('sales.printPdf');
         Route::put('/vendas/{sale}/itens', [SaleController::class, 'updateItems'])->name('sales.updateItems');
         Route::post('/vendas/{sale}/confirmar', [SaleController::class, 'confirm'])->name('sales.confirm');
+
+        Route::post('/vendas/{sale}/cancelar', [SaleController::class, 'cancel'])->name('sales.cancel');
 
         Route::get('/orcamentos', [QuoteController::class, 'index'])->name('quotes.index');
         Route::get('/orcamentos/exportar.csv', [QuoteController::class, 'exportCsv'])->name('quotes.exportCsv');
@@ -166,6 +169,8 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/configuracoes/comerciais', [CommercialSettingsController::class, 'edit'])->name('settings.commercial.edit');
         Route::put('/configuracoes/comerciais', [CommercialSettingsController::class, 'update'])->name('settings.commercial.update');
+
+        Route::get('/configuracoes/backup/baixar', BackupDownloadController::class)->name('settings.backup.download');
 
         Route::get('/configuracoes/sequencias', [SequenceController::class, 'index'])->name('settings.sequences.index');
         Route::get('/configuracoes/sequencias/{sequence}', [SequenceController::class, 'show'])->name('settings.sequences.show');
