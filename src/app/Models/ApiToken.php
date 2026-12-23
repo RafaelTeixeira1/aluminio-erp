@@ -27,6 +27,18 @@ class ApiToken extends Model
         ];
     }
 
+    public static function ttlDays(): int
+    {
+        return max(1, (int) config('app.api_token_ttl_days', 30));
+    }
+
+    public function isExpired(): bool
+    {
+        $expiresAt = $this->expires_at ?? $this->created_at?->copy()->addDays(self::ttlDays());
+
+        return $expiresAt === null || $expiresAt->isPast();
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
@@ -42,6 +54,7 @@ class ApiToken extends Model
             'user_id' => $user->id,
             'name' => $name,
             'token_hash' => hash('sha256', $plainTextToken),
+            'expires_at' => now()->addDays(self::ttlDays()),
         ]);
 
         return [

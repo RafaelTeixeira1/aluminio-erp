@@ -34,6 +34,7 @@ class AuthController extends Controller
         return response()->json([
             'token' => $issued['plainTextToken'],
             'token_type' => 'Bearer',
+            'expires_at' => $issued['token']->expires_at?->toIso8601String(),
             'user' => $user,
         ]);
     }

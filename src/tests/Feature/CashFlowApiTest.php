@@ -92,13 +92,26 @@ class CashFlowApiTest extends TestCase
     {
         $admin = User::factory()->create(['profile' => 'admin', 'active' => true]);
 
-        $entry = CashEntry::factory()->create(['user_id' => $admin->id]);
+        $entry = CashEntry::factory()->create(['user_id' => $admin->id, 'origin_type' => 'manual']);
 
         $response = $this->actingAs($admin)
             ->deleteJson("/api/fluxo-caixa/{$entry->id}");
 
         $response->assertNoContent();
         $this->assertDatabaseMissing('cash_entries', ['id' => $entry->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'cash_entry.deleted', 'entity_id' => $entry->id, 'user_id' => $admin->id]);
+    }
+
+    public function test_automatic_cash_entry_cannot_be_deleted(): void
+    {
+        $admin = User::factory()->create(['profile' => 'admin', 'active' => true]);
+        $entry = CashEntry::factory()->create(['user_id' => $admin->id, 'origin_type' => 'sale', 'origin_id' => 1]);
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/fluxo-caixa/{$entry->id}")
+            ->assertStatus(422);
+
+        $this->assertDatabaseHas('cash_entries', ['id' => $entry->id]);
     }
 
     public function test_non_admin_cannot_access_cash_flow(): void

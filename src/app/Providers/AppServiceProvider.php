@@ -34,6 +34,16 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(180)->by($key);
         });
 
+        // PDFs e exportações são pesados: limite por usuário.
+        RateLimiter::for('exports', fn (Request $request) => Limit::perMinute(20)->by('exports:'.($request->user()?->id ?: $request->ip())));
+
+        // Envio de orçamento sai com o nome da empresa: evita uso como disparador de e-mails.
+        RateLimiter::for('quote-emails', function (Request $request) {
+            $key = 'quote-emails:'.($request->user()?->id ?: $request->ip());
+
+            return [Limit::perMinute(5)->by($key), Limit::perDay(50)->by($key.':day')];
+        });
+
         RateLimiter::for('api-login', function (Request $request) {
             $email = strtolower((string) $request->input('email', ''));
 

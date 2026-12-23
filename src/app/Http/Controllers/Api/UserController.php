@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\PasswordRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -49,7 +50,7 @@ class UserController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6', 'max:100'],
+            'password' => ['required', ...PasswordRules::forNewPassword()],
             'profile' => ['required', Rule::in(['admin', 'vendedor', 'estoquista', 'operador'])],
             'active' => ['nullable', 'boolean'],
         ]);
@@ -75,7 +76,7 @@ class UserController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($usuario->id)],
-            'password' => ['sometimes', 'required', 'string', 'min:6', 'max:100'],
+            'password' => ['sometimes', 'required', ...PasswordRules::forNewPassword()],
             'profile' => ['sometimes', 'required', Rule::in(['admin', 'vendedor', 'estoquista', 'operador'])],
             'active' => ['sometimes', 'required', 'boolean'],
         ]);

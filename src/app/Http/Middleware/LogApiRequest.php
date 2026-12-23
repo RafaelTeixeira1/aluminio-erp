@@ -14,7 +14,11 @@ class LogApiRequest
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $requestId = (string) ($request->headers->get('X-Request-Id') ?: uniqid('req_', true));
+        // O cliente pode enviar o próprio ID, mas só em formato simples, para não sujar os logs.
+        $requestId = (string) $request->headers->get('X-Request-Id', '');
+        if (preg_match('/^[A-Za-z0-9._-]{1,64}$/', $requestId) !== 1) {
+            $requestId = 'req_'.bin2hex(random_bytes(8));
+        }
         $request->attributes->set('request_id', $requestId);
 
         $start = microtime(true);

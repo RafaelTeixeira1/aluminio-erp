@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\CashEntry;
+use App\Services\AuditLogService;
 use App\Models\Payable;
 use App\Models\Receivable;
 use Carbon\Carbon;
@@ -71,8 +72,23 @@ class CashFlowController extends Controller
         return response()->json($entrada);
     }
 
-    public function destroy(CashEntry $entrada): JsonResponse
+    public function destroy(Request $request, CashEntry $entrada, AuditLogService $auditLogService): JsonResponse
     {
+        // Lançamentos gerados por venda, baixa ou estorno só saem desfazendo a operação de origem.
+        if (!in_array((string) $entrada->origin_type, ['', 'manual'], true)) {
+            return response()->json([
+                'message' => 'Lancamento automatico nao pode ser excluido. Cancele ou estorne a operacao de origem.',
+            ], 422);
+        }
+
+        $auditLogService->record(
+            action: 'cash_entry.deleted',
+            userId: $request->user()?->id,
+            entityType: CashEntry::class,
+            entityId: $entrada->id,
+            payload: $entrada->only(['type', 'amount', 'description', 'occurred_at']),
+        );
+
         $entrada->delete();
 
         return response()->json(status: 204);
