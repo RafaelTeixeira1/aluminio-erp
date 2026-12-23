@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Facades\DB;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -49,6 +50,27 @@ class User extends Authenticatable
             'password' => 'hashed',
             'active' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Senha trocada ou usuário desativado: tokens da API e outras sessões abertas deixam de valer.
+        static::updated(function (User $user): void {
+            if (!$user->wasChanged('password') && !($user->wasChanged('active') && !$user->active)) {
+                return;
+            }
+
+            $user->apiTokens()->delete();
+
+            if (config('session.driver') === 'database') {
+                $current = app()->bound('session') && request()->hasSession() ? request()->session()->getId() : null;
+
+                DB::table((string) config('session.table', 'sessions'))
+                    ->where('user_id', $user->getKey())
+                    ->when($current !== null && (int) auth()->id() === (int) $user->getKey(), fn ($query) => $query->where('id', '!=', $current))
+                    ->delete();
+            }
+        });
     }
 
     /**

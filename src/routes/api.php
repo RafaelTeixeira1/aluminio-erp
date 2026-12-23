@@ -79,7 +79,7 @@ Route::middleware(['api.token', 'throttle:api-auth', 'api.request.log'])->group(
     Route::get('/orcamentos', [QuoteController::class, 'index']);
     Route::post('/orcamentos/expirar-vencidos', [QuoteController::class, 'expireOverdue'])->middleware('profile:admin');
     Route::get('/orcamentos/{orcamento}', [QuoteController::class, 'show']);
-    Route::get('/orcamentos/{orcamento}/pdf', [PrintController::class, 'quotePdf'])->middleware('profile:admin,vendedor,operador');
+    Route::get('/orcamentos/{orcamento}/pdf', [PrintController::class, 'quotePdf'])->middleware(['profile:admin,vendedor,operador', 'throttle:exports']);
     Route::post('/orcamentos', [QuoteController::class, 'store'])->middleware('profile:admin,vendedor');
     Route::put('/orcamentos/{orcamento}', [QuoteController::class, 'update'])->middleware('profile:admin,vendedor');
     Route::delete('/orcamentos/{orcamento}', [QuoteController::class, 'destroy'])->middleware('profile:admin,vendedor');
@@ -89,7 +89,7 @@ Route::middleware(['api.token', 'throttle:api-auth', 'api.request.log'])->group(
 
     Route::get('/vendas', [SaleController::class, 'index']);
     Route::get('/vendas/{venda}', [SaleController::class, 'show']);
-    Route::get('/vendas/{venda}/pdf', [PrintController::class, 'salePdf'])->middleware('profile:admin,vendedor,operador');
+    Route::get('/vendas/{venda}/pdf', [PrintController::class, 'salePdf'])->middleware(['profile:admin,vendedor,operador', 'throttle:exports']);
     Route::post('/vendas', [SaleController::class, 'store'])->middleware('profile:admin,vendedor');
     Route::put('/vendas/{venda}/itens', [SaleController::class, 'replaceItems'])->middleware('profile:admin,vendedor');
     Route::post('/vendas/{venda}/confirmar', [SaleController::class, 'confirm'])->middleware('profile:admin,vendedor');
@@ -106,7 +106,7 @@ Route::middleware(['api.token', 'throttle:api-auth', 'api.request.log'])->group(
     Route::get('/relatorios/produtos-mais-vendidos', [ReportController::class, 'bestSellingProducts'])->middleware('profile:admin,operador');
     Route::get('/relatorios/estoque-baixo', [ReportController::class, 'lowStockProducts']);
     Route::get('/relatorios/faturamento', [ReportController::class, 'revenue'])->middleware('profile:admin,operador');
-    Route::get('/relatorios/faturamento/pdf', [ReportController::class, 'revenuePdf'])->middleware('profile:admin');
+    Route::get('/relatorios/faturamento/pdf', [ReportController::class, 'revenuePdf'])->middleware(['profile:admin', 'throttle:exports']);
     Route::get('/relatorios/dre', [ReportController::class, 'dre'])->middleware('profile:admin');
     Route::get('/relatorios/margem-por-categoria', [ReportController::class, 'marginByCategory'])->middleware('profile:admin');
     Route::get('/relatorios/lucro-por-periodo', [ReportController::class, 'profitByPeriod'])->middleware('profile:admin');

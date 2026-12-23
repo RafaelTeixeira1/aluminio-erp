@@ -31,9 +31,10 @@
 
         <div class="border-t border-gray-200 pt-4">
             <h2 class="text-sm font-semibold text-gray-800 mb-2">Alterar senha (opcional)</h2>
+            <p class="text-xs text-gray-500 mb-2">A senha atual é exigida para trocar a senha ou o e-mail. Nova senha: mínimo de 12 caracteres, com letras e números.</p>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <input type="password" name="current_password" placeholder="Senha atual" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
-                <input type="password" name="new_password" placeholder="Nova senha" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                <input type="password" name="current_password" placeholder="Senha atual" autocomplete="current-password" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                <input type="password" name="new_password" placeholder="Nova senha" autocomplete="new-password" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                 <input type="password" name="new_password_confirmation" placeholder="Confirmar nova senha" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
             </div>
         </div>

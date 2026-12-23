@@ -42,32 +42,32 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('profile:admin,vendedor,estoquista,operador')->group(function () {
         Route::get('/dashboard', [ManagementController::class, 'dashboard'])->name('dashboard.index');
         Route::get('/relatorios', [ManagementController::class, 'reports'])->name('reports.index');
-        Route::get('/relatorios/exportar.pdf', [ManagementController::class, 'exportReportsPdf'])->name('reports.exportPdf');
+        Route::get('/relatorios/exportar.pdf', [ManagementController::class, 'exportReportsPdf'])->middleware('throttle:exports')->name('reports.exportPdf');
     });
 
     Route::middleware('profile:admin,vendedor')->group(function () {
         Route::get('/vendas', [SaleController::class, 'index'])->name('sales.index');
-        Route::get('/vendas/exportar.csv', [SaleController::class, 'exportCsv'])->name('sales.exportCsv');
-        Route::get('/vendas/exportar.pdf', [SaleController::class, 'exportPdf'])->name('sales.exportPdf');
+        Route::get('/vendas/exportar.csv', [SaleController::class, 'exportCsv'])->middleware('throttle:exports')->name('sales.exportCsv');
+        Route::get('/vendas/exportar.pdf', [SaleController::class, 'exportPdf'])->middleware('throttle:exports')->name('sales.exportPdf');
         Route::get('/vendas/criar', [SaleController::class, 'create'])->name('sales.create');
         Route::post('/vendas', [SaleController::class, 'store'])->name('sales.store');
         Route::get('/vendas/{sale}/editar', [SaleController::class, 'edit'])->name('sales.edit');
-        Route::get('/vendas/{sale}/impressao', [SaleController::class, 'printPreview'])->name('sales.printPreview');
-        Route::get('/vendas/{sale}/pdf', [SaleController::class, 'printPdf'])->name('sales.printPdf');
+        Route::get('/vendas/{sale}/impressao', [SaleController::class, 'printPreview'])->middleware('throttle:exports')->name('sales.printPreview');
+        Route::get('/vendas/{sale}/pdf', [SaleController::class, 'printPdf'])->middleware('throttle:exports')->name('sales.printPdf');
         Route::put('/vendas/{sale}/itens', [SaleController::class, 'updateItems'])->name('sales.updateItems');
         Route::post('/vendas/{sale}/confirmar', [SaleController::class, 'confirm'])->name('sales.confirm');
 
         Route::post('/vendas/{sale}/cancelar', [SaleController::class, 'cancel'])->middleware('profile:admin')->name('sales.cancel');
 
         Route::get('/orcamentos', [QuoteController::class, 'index'])->name('quotes.index');
-        Route::get('/orcamentos/exportar.csv', [QuoteController::class, 'exportCsv'])->name('quotes.exportCsv');
-        Route::get('/orcamentos/exportar.pdf', [QuoteController::class, 'exportPdf'])->name('quotes.exportPdf');
+        Route::get('/orcamentos/exportar.csv', [QuoteController::class, 'exportCsv'])->middleware('throttle:exports')->name('quotes.exportCsv');
+        Route::get('/orcamentos/exportar.pdf', [QuoteController::class, 'exportPdf'])->middleware('throttle:exports')->name('quotes.exportPdf');
         Route::get('/orcamentos/criar', [QuoteController::class, 'create'])->name('quotes.create');
         Route::post('/orcamentos', [QuoteController::class, 'store'])->name('quotes.store');
         Route::get('/orcamentos/{quote}/editar', [QuoteController::class, 'edit'])->name('quotes.edit');
-        Route::get('/orcamentos/{quote}/impressao', [QuoteController::class, 'printPreview'])->name('quotes.printPreview');
-        Route::get('/orcamentos/{quote}/pdf', [QuoteController::class, 'printPdf'])->name('quotes.printPdf');
-        Route::post('/orcamentos/{quote}/email', [QuoteController::class, 'sendEmail'])->name('quotes.sendEmail');
+        Route::get('/orcamentos/{quote}/impressao', [QuoteController::class, 'printPreview'])->middleware('throttle:exports')->name('quotes.printPreview');
+        Route::get('/orcamentos/{quote}/pdf', [QuoteController::class, 'printPdf'])->middleware('throttle:exports')->name('quotes.printPdf');
+        Route::post('/orcamentos/{quote}/email', [QuoteController::class, 'sendEmail'])->middleware('throttle:quote-emails')->name('quotes.sendEmail');
         Route::put('/orcamentos/{quote}', [QuoteController::class, 'update'])->name('quotes.update');
         Route::delete('/orcamentos/{quote}', [QuoteController::class, 'destroy'])->name('quotes.destroy');
         Route::post('/orcamentos/{quote}/converter', [QuoteController::class, 'convert'])->name('quotes.convert');
@@ -90,8 +90,8 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     Route::middleware('profile:admin')->group(function () {
         Route::get('/financeiro/receber', [ReceivableController::class, 'index'])->name('receivables.index');
-        Route::get('/financeiro/receber/exportar.csv', [ReceivableController::class, 'exportCsv'])->name('receivables.exportCsv');
-        Route::get('/financeiro/receber/exportar.pdf', [ReceivableController::class, 'exportPdf'])->name('receivables.exportPdf');
+        Route::get('/financeiro/receber/exportar.csv', [ReceivableController::class, 'exportCsv'])->middleware('throttle:exports')->name('receivables.exportCsv');
+        Route::get('/financeiro/receber/exportar.pdf', [ReceivableController::class, 'exportPdf'])->middleware('throttle:exports')->name('receivables.exportPdf');
         Route::put('/financeiro/receber/{receivable}', [ReceivableController::class, 'update'])->name('receivables.update');
         Route::post('/financeiro/receber/{receivable}/parcelar', [ReceivableController::class, 'split'])->name('receivables.split');
         Route::post('/financeiro/receber/{receivable}/baixar', [ReceivableController::class, 'settle'])->name('receivables.settle');
@@ -101,16 +101,16 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/financeiro/pagar/{payable}', [PayableController::class, 'update'])->name('payables.update');
         Route::post('/financeiro/pagar/{payable}/baixar', [PayableController::class, 'settle'])->name('payables.settle');
         Route::post('/financeiro/pagar/{payable}/cancelar', [PayableController::class, 'cancel'])->name('payables.cancel');
-        Route::get('/financeiro/pagar/exportar.csv', [PayableController::class, 'exportCsv'])->name('payables.exportCsv');
-        Route::get('/financeiro/pagar/exportar.pdf', [PayableController::class, 'exportPdf'])->name('payables.exportPdf');
+        Route::get('/financeiro/pagar/exportar.csv', [PayableController::class, 'exportCsv'])->middleware('throttle:exports')->name('payables.exportCsv');
+        Route::get('/financeiro/pagar/exportar.pdf', [PayableController::class, 'exportPdf'])->middleware('throttle:exports')->name('payables.exportPdf');
 
         Route::get('/financeiro/fluxo-caixa', [CashFlowController::class, 'index'])->name('cashflow.index');
-        Route::get('/financeiro/fluxo-caixa/exportar.csv', [CashFlowController::class, 'exportCsv'])->name('cashflow.exportCsv');
-        Route::get('/financeiro/fluxo-caixa/exportar.pdf', [CashFlowController::class, 'exportPdf'])->name('cashflow.exportPdf');
+        Route::get('/financeiro/fluxo-caixa/exportar.csv', [CashFlowController::class, 'exportCsv'])->middleware('throttle:exports')->name('cashflow.exportCsv');
+        Route::get('/financeiro/fluxo-caixa/exportar.pdf', [CashFlowController::class, 'exportPdf'])->middleware('throttle:exports')->name('cashflow.exportPdf');
 
         Route::get('/financeiro/dre', [FinancialStatementController::class, 'index'])->name('financialStatement.index');
-        Route::get('/financeiro/dre/exportar.csv', [FinancialStatementController::class, 'exportCsv'])->name('financialStatement.exportCsv');
-        Route::get('/financeiro/dre/exportar.pdf', [FinancialStatementController::class, 'exportPdf'])->name('financialStatement.exportPdf');
+        Route::get('/financeiro/dre/exportar.csv', [FinancialStatementController::class, 'exportCsv'])->middleware('throttle:exports')->name('financialStatement.exportCsv');
+        Route::get('/financeiro/dre/exportar.pdf', [FinancialStatementController::class, 'exportPdf'])->middleware('throttle:exports')->name('financialStatement.exportPdf');
     });
 
     Route::middleware('profile:admin,estoquista,vendedor')->group(function () {
@@ -170,7 +170,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/configuracoes/comerciais', [CommercialSettingsController::class, 'edit'])->name('settings.commercial.edit');
         Route::put('/configuracoes/comerciais', [CommercialSettingsController::class, 'update'])->name('settings.commercial.update');
 
-        Route::get('/configuracoes/backup/baixar', BackupDownloadController::class)->name('settings.backup.download');
+        Route::get('/configuracoes/backup/baixar', BackupDownloadController::class)->middleware('throttle:exports')->name('settings.backup.download');
 
         Route::get('/configuracoes/sequencias', [SequenceController::class, 'index'])->name('settings.sequences.index');
         Route::get('/configuracoes/sequencias/{sequence}', [SequenceController::class, 'show'])->name('settings.sequences.show');

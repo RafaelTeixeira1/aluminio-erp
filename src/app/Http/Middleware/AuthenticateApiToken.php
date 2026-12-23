@@ -43,7 +43,7 @@ class AuthenticateApiToken
             return response()->json(['message' => 'Token invalido.'], 401);
         }
 
-        if ($tokenModel->expires_at !== null && $tokenModel->expires_at->isPast()) {
+        if ($tokenModel->isExpired()) {
             return response()->json(['message' => 'Token expirado.'], 401);
         }
 

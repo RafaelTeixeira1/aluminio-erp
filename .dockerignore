@@ -1,0 +1,17 @@
+# Nada disso deve ir para a imagem: segredos locais, dependências (reinstaladas no build) e dados.
+.git
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.production.example
+src/vendor
+src/node_modules
+src/public/build
+src/public/storage
+src/storage/app/*
+src/storage/logs/*
+src/storage/framework/cache/*
+src/storage/framework/sessions/*
+src/storage/framework/views/*
+src/bootstrap/cache/*.php
+src/database/*.sqlite

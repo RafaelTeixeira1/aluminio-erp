@@ -160,4 +160,7 @@ return [
         'password' => env('ADMIN_PASSWORD'),
     ],
 
+    // Dias de validade dos tokens da API. Tokens antigos, sem data, contam a partir da criação.
+    'api_token_ttl_days' => (int) env('API_TOKEN_TTL_DAYS', 30),
+
 ];

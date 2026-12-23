@@ -7,6 +7,7 @@ use App\Models\CatalogItem;
 use App\Models\Category;
 use App\Models\Sale;
 use App\Models\User;
+use App\Support\PasswordRules;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -156,17 +157,19 @@ class ManagementController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'current_password' => ['nullable', 'string'],
-            'new_password' => ['nullable', 'string', 'min:6', 'confirmed'],
+            'new_password' => ['nullable', ...PasswordRules::forNewPassword(), 'confirmed'],
         ]);
+
+        // Trocar e-mail ou senha exige a senha atual: quem pega uma sessão aberta não assume a conta.
+        $changesLogin = $validated['email'] !== $user->email || !empty($validated['new_password']);
+        if ($changesLogin && !Hash::check((string) ($validated['current_password'] ?? ''), (string) $user->password)) {
+            return back()->withErrors(['current_password' => 'Informe a senha atual para alterar e-mail ou senha.'])->withInput();
+        }
 
         $user->name = $validated['name'];
         $user->email = $validated['email'];
 
         if (!empty($validated['new_password'])) {
-            if (empty($validated['current_password']) || !Hash::check($validated['current_password'], (string) $user->password)) {
-                return back()->withErrors(['current_password' => 'Senha atual inválida.'])->withInput();
-            }
-
             $user->password = $validated['new_password'];
         }
 

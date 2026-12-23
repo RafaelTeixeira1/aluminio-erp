@@ -200,44 +200,7 @@
             'Validade da proposta' => (string) ($settings['quote_validity_terms'] ?? config('app.quote_validity_terms', '')),
         ];
 
-        $resolveImageDataUri = static function (mixed $raw): ?string {
-            if (!is_string($raw) || trim($raw) === '') {
-                return null;
-            }
-
-            $value = trim($raw);
-
-            if (str_starts_with($value, 'data:image/')) {
-                return $value;
-            }
-
-            if (!preg_match('/\s/', $value) && preg_match('/^[A-Za-z0-9+\/=]+$/', $value) && strlen($value) > 120) {
-                return 'data:image/png;base64,'.$value;
-            }
-
-            if (str_starts_with($value, 'http://') || str_starts_with($value, 'https://')) {
-                $urlPath = parse_url($value, PHP_URL_PATH);
-                if (is_string($urlPath) && $urlPath !== '') {
-                    $value = ltrim($urlPath, '/');
-                }
-            }
-
-            $publicPath = public_path(ltrim($value, '/'));
-            if (is_file($publicPath)) {
-                $ext = strtolower((string) pathinfo($publicPath, PATHINFO_EXTENSION));
-                $mime = match ($ext) {
-                    'jpg', 'jpeg' => 'image/jpeg',
-                    'gif' => 'image/gif',
-                    'webp' => 'image/webp',
-                    'svg' => 'image/svg+xml',
-                    default => 'image/png',
-                };
-                $content = file_get_contents($publicPath);
-                return $content === false ? null : 'data:'.$mime.';base64,'.base64_encode($content);
-            }
-
-            return null;
-        };
+        $resolveImageDataUri = static fn (mixed $raw): ?string => \App\Support\ImageDataUri::resolve($raw);
     @endphp
     <div class="preview-wrap" @if($isPreview) style="padding:24px 0;" @endif>
         @if($isPreview)

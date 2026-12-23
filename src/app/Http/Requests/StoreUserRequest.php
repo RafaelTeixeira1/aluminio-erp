@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\PasswordRules;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreUserRequest extends FormRequest
@@ -14,9 +15,7 @@ class StoreUserRequest extends FormRequest
     public function rules(): array
     {
         $userId = $this->route('user')?->id;
-        $passwordRules = $userId
-            ? ['nullable', 'string', 'min:8']
-            : ['required', 'string', 'min:8'];
+        $passwordRules = [$userId ? 'nullable' : 'required', ...PasswordRules::forNewPassword()];
 
         return [
             'name' => ['required', 'string', 'max:255'],

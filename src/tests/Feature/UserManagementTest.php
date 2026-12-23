@@ -23,7 +23,7 @@ class UserManagementTest extends TestCase
         $createResponse = $this->postJson('/api/usuarios', [
             'name' => 'Novo Usuario',
             'email' => 'novo.usuario@example.com',
-            'password' => 'secret123',
+            'password' => 'SenhaForte2026x',
             'profile' => 'vendedor',
             'active' => true,
         ], $headers);
